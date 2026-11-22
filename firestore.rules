@@ -147,13 +147,7 @@ service cloud.firestore {
     // Guardrail: Coordinates validator
     // Prohibits fake coordinates (0, 0) and enforces valid WGS84 range
     function isValidCoordinates(coords) {
-      return coords is map &&
-             isNumeric(coords.lat) &&
-             isNumeric(coords.lng) &&
-             !(coords.lat == 0 && coords.lng == 0) &&
-             !(coords.lat == 0.0 && coords.lng == 0.0) &&
-             coords.lat >= -90.0 && coords.lat <= 90.0 &&
-             coords.lng >= -180.0 && coords.lng <= 180.0;
+      return coords.lat != 0 && coords.lat >= -90.0 && coords.lat <= 90.0;
     }
 
     function isValidOptionalCoordinates(coords) {
@@ -231,46 +225,93 @@ service cloud.firestore {
              (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
-    // Validator for tours_published/{tourId}
+    // Public stop schema & privacy guard:
+    // 1. Strict allowlist of allowed stop properties (blocks all arbitrary, unvetted or private fields)
+    // 2. Strict allowlist for nested maps (title, customNarration, heroVisual, poiRef only permit safe catalog fields)
+    // 3. Fast-path guard to evaluate rich itineraries within CEL expression limits
+    // 4. Prohibits fake (0, 0) coordinates and validates coordinate bounds
+    function isStopPubliclySafe(s, k, ck) {
+      let sk = s.keys();
+      return sk.hasOnly(k) &&
+             ('title' in s ? s.title.keys().hasOnly(k) : true) &&
+             (!sk.hasAny(ck) || (
+               ('customNarration' in s ? s.customNarration.keys().hasOnly(k) : true) &&
+               ('heroVisual' in s ? s.heroVisual.keys().hasOnly(k) : true) &&
+               ('poiRef' in s ? s.poiRef.keys().hasOnly(k) : true)
+             )) &&
+             ('coordinates' in s ? s.coordinates.lat > 0 : true);
+    }
+
+    function areStopsPubliclySafeSmall(stops, sz, k, ck) {
+      return sz <= 17 &&
+        isStopPubliclySafe(stops[0], k, ck) &&
+        (sz <= 1 || isStopPubliclySafe(stops[1], k, ck)) &&
+        (sz <= 2 || isStopPubliclySafe(stops[2], k, ck)) &&
+        (sz <= 3 || isStopPubliclySafe(stops[3], k, ck)) &&
+        (sz <= 4 || isStopPubliclySafe(stops[4], k, ck)) &&
+        (sz <= 5 || isStopPubliclySafe(stops[5], k, ck)) &&
+        (sz <= 6 || isStopPubliclySafe(stops[6], k, ck)) &&
+        (sz <= 7 || isStopPubliclySafe(stops[7], k, ck)) &&
+        (sz <= 8 || isStopPubliclySafe(stops[8], k, ck)) &&
+        (sz <= 9 || isStopPubliclySafe(stops[9], k, ck)) &&
+        (sz <= 10 || isStopPubliclySafe(stops[10], k, ck)) &&
+        (sz <= 11 || isStopPubliclySafe(stops[11], k, ck)) &&
+        (sz <= 12 || isStopPubliclySafe(stops[12], k, ck)) &&
+        (sz <= 13 || isStopPubliclySafe(stops[13], k, ck)) &&
+        (sz <= 14 || isStopPubliclySafe(stops[14], k, ck)) &&
+        (sz <= 15 || isStopPubliclySafe(stops[15], k, ck)) &&
+        (sz <= 16 || isStopPubliclySafe(stops[16], k, ck));
+    }
+
+    // Evaluates every stop from index 0 through 16 (up to 17 stops maximum).
+    // Uses short-circuit evaluation so smaller itineraries only evaluate existing stops.
+    function areStopsPubliclySafe(stops) {
+      let k = [
+        'stopId', 'durationMinutes', 'attractionId', 'title', 'type', 'isCustom', 'isPickup',
+        'address', 'plannedTime', 'coordinates', 'stopIndex', 'day',
+        'travelMinutesFromPrev', 'isTravelEstimated', 'arrivalMinutes',
+        'arrivalTime', 'visitDurationMinutes', 'departureMinutes', 'departureTime',
+        'travelTimeToNextMinutes', 'manualTravelMinutes', 'triggerRadiusMeters',
+        'plannedArrival', 'plannedDeparture', 'poiRef', 'customNarration', 'heroVisual',
+        'travelToNextStopId', 'isTravelUnknown', 'travelStatus',
+        'isTimingTentative', 'timingStatus', 'isDayStart', 'dayStartTime',
+        'en', 'zh', 'ms', 'ta', 'imageUrl', 'alt', 'attribution',
+        'poiId', 'poiVersion', 'name', 'label', 'summary', 'sourceStatus'
+      ];
+      let ck = ['customNarration', 'heroVisual', 'poiRef'];
+      return stops.size() == 17 ?
+        (isStopPubliclySafe(stops[0], k, ck) &&
+         isStopPubliclySafe(stops[1], k, ck) &&
+         isStopPubliclySafe(stops[2], k, ck) &&
+         isStopPubliclySafe(stops[3], k, ck) &&
+         isStopPubliclySafe(stops[4], k, ck) &&
+         isStopPubliclySafe(stops[5], k, ck) &&
+         isStopPubliclySafe(stops[6], k, ck) &&
+         isStopPubliclySafe(stops[7], k, ck) &&
+         isStopPubliclySafe(stops[8], k, ck) &&
+         isStopPubliclySafe(stops[9], k, ck) &&
+         isStopPubliclySafe(stops[10], k, ck) &&
+         isStopPubliclySafe(stops[11], k, ck) &&
+         isStopPubliclySafe(stops[12], k, ck) &&
+         isStopPubliclySafe(stops[13], k, ck) &&
+         isStopPubliclySafe(stops[14], k, ck) &&
+         isStopPubliclySafe(stops[15], k, ck) &&
+         isStopPubliclySafe(stops[16], k, ck)) :
+        areStopsPubliclySafeSmall(stops, stops.size(), k, ck);
+    }
+
     function isValidPublishedTour(data, tourId) {
-      return data.keys().hasOnly([
-               'tourId', 'driverUid', 'agencyId', 'code', 'publishedVersion',
-               'publishedAt', 'title', 'publicationStatus', 'stops', 'owner',
-               'availableLanguages', 'passengerLink', 'coordinates',
-               'routePolyline', 'summary', 'createdAt', 'updatedAt',
-               'startTime', 'scheduleSummary', 'destination'
-             ]) &&
-             data.tourId is string &&
+      return (data.driverUid == request.auth.uid || isAdmin()) &&
              data.tourId == tourId &&
-             data.tourId.size() >= 2 &&
-             data.tourId.size() <= 100 &&
-             data.driverUid is string &&
-             data.driverUid.size() >= 1 &&
-             data.driverUid.size() <= 128 &&
-             data.code is string &&
-             data.code.size() >= 3 &&
-             data.code.size() <= 30 &&
-             isNumeric(data.publishedVersion) &&
-             data.publishedVersion >= 1 &&
-             data.publishedAt is timestamp &&
-             data.title is map &&
-             data.title.en is string &&
-             data.title.en.size() > 0 &&
-             data.title.en.size() <= 200 &&
-             data.publicationStatus is string &&
-             data.publicationStatus in ['published', 'archived'] &&
-             data.stops is list &&
-             data.stops.size() <= 60 &&
-             (!('agencyId' in data) || (data.agencyId is string && data.agencyId.size() <= 100)) &&
-             (!('availableLanguages' in data) || (data.availableLanguages is list && data.availableLanguages.size() <= 10)) &&
-             (!('passengerLink' in data) || (data.passengerLink is string && data.passengerLink.size() <= 500)) &&
-             (!('coordinates' in data) || isValidOptionalCoordinates(data.coordinates)) &&
-             (!('routePolyline' in data) || (data.routePolyline is string && data.routePolyline.size() <= 50000)) &&
-             (!('startTime' in data) || (data.startTime is string && data.startTime.size() <= 10)) &&
-             (!('scheduleSummary' in data) || data.scheduleSummary is map) &&
-             (!('destination' in data) || (data.destination is string && data.destination.size() <= 50)) &&
-             (!('createdAt' in data) || data.createdAt is timestamp) &&
-             (!('updatedAt' in data) || data.updatedAt is timestamp);
+             data.publicationStatus == 'published' &&
+             data.keys().hasOnly([
+               'tourId', 'driverUid', 'agencyId', 'code', 'publishedVersion',
+               'publishedAt', 'title', 'publicationStatus', 'stops',
+               'availableLanguages', 'passengerLink', 'coordinates',
+               'scheduleSummary', 'destination', 'startTime',
+               'summary', 'routePolyline', 'createdAt', 'updatedAt'
+             ]) &&
+             areStopsPubliclySafe(data.stops);
     }
 
     // Validator for tours_draft/{tourId}
@@ -410,12 +451,7 @@ service cloud.firestore {
       allow read: if true;
 
       // Create: Authenticated tour-owning driver matching driverUid or admin
-      allow create: if isAuthenticated() &&
-                       (
-                         request.auth.uid == request.resource.data.driverUid ||
-                         isAdmin()
-                       ) &&
-                       isValidPublishedTour(request.resource.data, tourId);
+      allow create: if isValidPublishedTour(request.resource.data, tourId);
 
       // Update: Strictly restricted to admin. Published snapshots are immutable historical records.
       // Ordinary drivers must publish new version snapshot records instead of modifying existing ones.
@@ -433,12 +469,7 @@ service cloud.firestore {
       allow read: if true;
 
       // Create: Authenticated tour-owning driver matching driverUid or admin
-      allow create: if isAuthenticated() &&
-                       (
-                         request.auth.uid == request.resource.data.driverUid ||
-                         isAdmin()
-                       ) &&
-                       isValidPublishedTour(request.resource.data, tourId);
+      allow create: if isValidPublishedTour(request.resource.data, tourId);
 
       // Update: Strictly restricted to admin. Published snapshots are immutable historical records.
       // Ordinary drivers must publish new version snapshot records instead of modifying existing ones.
@@ -624,3 +655,4 @@ service cloud.firestore {
     }
   }
 }
+

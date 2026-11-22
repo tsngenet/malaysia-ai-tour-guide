@@ -1,29 +1,52 @@
-import http from 'node:http';
 import { spawn } from 'node:child_process';
 
 console.log('Testing Malaysia AI Live Tour Guide API & Static Server...');
 
+const PORT = 3055;
+const BASE = `http://localhost:${PORT}`;
+
 const serverProc = spawn('node', ['server.mjs'], {
-  env: { ...process.env, PORT: '3055' },
+  env: { ...process.env, PORT: String(PORT) },
   stdio: 'inherit'
 });
 
+let failures = 0;
+
+function check(name, passed, detail = '') {
+  console.log(`[${passed ? 'PASS' : 'FAIL'}] ${name}${detail ? ` — ${detail}` : ''}`);
+  if (!passed) failures += 1;
+}
+
+async function waitForServer(timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${BASE}/health`);
+      if (res.ok) return true;
+    } catch {
+      // Server not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  return false;
+}
+
 async function runTests() {
-  // Give server 1s to start
-  await new Promise(r => setTimeout(r, 1200));
+  if (!(await waitForServer())) {
+    console.error('Server did not become ready within 10s.');
+    process.exitCode = 1;
+    return;
+  }
 
   try {
-    // 1. Health check
-    const healthRes = await fetch('http://localhost:3055/health');
+    const healthRes = await fetch(`${BASE}/health`);
     const health = await healthRes.json();
-    console.log('[TEST 1] /health response:', health.ok ? 'PASS' : 'FAIL', health);
+    check('TEST 1: /health response', health.ok === true, JSON.stringify(health));
 
-    // 2. Static root check
-    const rootRes = await fetch('http://localhost:3055/');
-    console.log('[TEST 2] / static HTML status:', rootRes.status === 200 ? 'PASS' : 'FAIL');
+    const rootRes = await fetch(`${BASE}/`);
+    check('TEST 2: / static HTML status', rootRes.status === 200, `HTTP ${rootRes.status}`);
 
-    // 3. /api/ask with context (English)
-    const askEnRes = await fetch('http://localhost:3055/api/ask', {
+    const askEnRes = await fetch(`${BASE}/api/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -35,11 +58,9 @@ async function runTests() {
       })
     });
     const askEnData = await askEnRes.json();
-    console.log('[TEST 3] /api/ask EN answer:', askEnData.answer ? 'PASS' : 'FAIL');
-    console.log('         Snippet:', askEnData.answer?.slice(0, 80) + '...');
+    check('TEST 3: /api/ask EN answer', Boolean(askEnData.answer), askEnData.answer?.slice(0, 80));
 
-    // 4. /api/ask in Chinese
-    const askZhRes = await fetch('http://localhost:3055/api/ask', {
+    const askZhRes = await fetch(`${BASE}/api/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -50,18 +71,21 @@ async function runTests() {
       })
     });
     const askZhData = await askZhRes.json();
-    console.log('[TEST 4] /api/ask ZH answer:', askZhData.answer ? 'PASS' : 'FAIL');
-    console.log('         Snippet:', askZhData.answer?.slice(0, 80) + '...');
+    check('TEST 4: /api/ask ZH answer', Boolean(askZhData.answer), askZhData.answer?.slice(0, 80));
 
-    // 5. Validation error check
-    const badRes = await fetch('http://localhost:3055/api/ask', {
+    const badRes = await fetch(`${BASE}/api/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({})
     });
-    console.log('[TEST 5] Empty question rejection:', badRes.status === 400 ? 'PASS' : 'FAIL');
+    check('TEST 5: empty question rejection', badRes.status === 400, `HTTP ${badRes.status}`);
 
-    console.log('\nAll integration tests PASSED successfully!');
+    if (failures > 0) {
+      console.error(`\n${failures} integration test(s) FAILED.`);
+      process.exitCode = 1;
+    } else {
+      console.log('\nAll integration tests PASSED successfully!');
+    }
   } catch (err) {
     console.error('Integration test failed:', err);
     process.exitCode = 1;

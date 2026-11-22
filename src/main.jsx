@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TOURS, DEFAULT_TOUR_ID, getTourById, getToursStore, fetchTourByIdOrCodeAsync } from './data/tours.js';
 import { evaluateJourneyProgress, JOURNEY_STATUS } from './lib/journeyEngine.js';
@@ -12,10 +12,20 @@ import { AskGuideModal } from './components/AskGuideModal.jsx';
 import { PassengerShareModal } from './components/PassengerShareModal.jsx';
 import { TourDrawer } from './components/TourDrawer.jsx';
 import { JourneyCompleteView } from './components/JourneyCompleteView.jsx';
-import { OperatorTourBuilder } from './components/OperatorTourBuilder.jsx';
-import { OperatorReviewView } from './components/OperatorReviewView.jsx';
-import { PoiMapView } from './components/PoiMapView.jsx';
-import { PoiCollectView } from './components/PoiCollectView.jsx';
+// Operator / POI screens are loaded on demand so anonymous passengers
+// opening a QR link do not download the Firebase SDK up front.
+const OperatorTourBuilder = lazy(() =>
+  import('./components/OperatorTourBuilder.jsx').then((m) => ({ default: m.OperatorTourBuilder }))
+);
+const OperatorReviewView = lazy(() =>
+  import('./components/OperatorReviewView.jsx').then((m) => ({ default: m.OperatorReviewView }))
+);
+const PoiMapView = lazy(() =>
+  import('./components/PoiMapView.jsx').then((m) => ({ default: m.PoiMapView }))
+);
+const PoiCollectView = lazy(() =>
+  import('./components/PoiCollectView.jsx').then((m) => ({ default: m.PoiCollectView }))
+);
 import './styles/app.css';
 import './styles/poi.css';
 
@@ -444,38 +454,39 @@ function App() {
         />
       )}
 
-      {/* 7. Operator Tour Builder */}
-      {screen === SCREENS.OPERATOR_BUILDER && (
-        <OperatorTourBuilder
-          onClose={() => navigateTo(SCREENS.LANDING)}
-          onSwitchToReview={() => navigateTo(SCREENS.OPERATOR_REVIEW)}
-          onOpenMap={() => navigateTo(SCREENS.POI_MAP)}
-          onOpenTour={(tourId) => navigateTo(SCREENS.WELCOME, { tourId })}
-        />
-      )}
+      {/* 7. Operator / POI screens (lazy-loaded with the Firebase SDK) */}
+      <Suspense fallback={<div className="screen-loading" role="status">Loading…</div>}>
+        {screen === SCREENS.OPERATOR_BUILDER && (
+          <OperatorTourBuilder
+            onClose={() => navigateTo(SCREENS.LANDING)}
+            onSwitchToReview={() => navigateTo(SCREENS.OPERATOR_REVIEW)}
+            onOpenMap={() => navigateTo(SCREENS.POI_MAP)}
+            onOpenTour={(tourId) => navigateTo(SCREENS.WELCOME, { tourId })}
+          />
+        )}
 
-      {screen === SCREENS.POI_MAP && (
-        <PoiMapView
-          onBack={() => navigateTo(SCREENS.LANDING)}
-          onOpenCollect={() => navigateTo(SCREENS.POI_COLLECT)}
-          onOpenOperator={() => navigateTo(SCREENS.OPERATOR_BUILDER)}
-        />
-      )}
+        {screen === SCREENS.POI_MAP && (
+          <PoiMapView
+            onBack={() => navigateTo(SCREENS.LANDING)}
+            onOpenCollect={() => navigateTo(SCREENS.POI_COLLECT)}
+            onOpenOperator={() => navigateTo(SCREENS.OPERATOR_BUILDER)}
+          />
+        )}
 
-      {screen === SCREENS.POI_COLLECT && (
-        <PoiCollectView
-          onBack={() => navigateTo(SCREENS.LANDING)}
-          onOpenMap={() => navigateTo(SCREENS.POI_MAP)}
-        />
-      )}
+        {screen === SCREENS.POI_COLLECT && (
+          <PoiCollectView
+            onBack={() => navigateTo(SCREENS.LANDING)}
+            onOpenMap={() => navigateTo(SCREENS.POI_MAP)}
+          />
+        )}
 
-      {/* 8. Operator Review Queue */}
-      {screen === SCREENS.OPERATOR_REVIEW && (
-        <OperatorReviewView
-          onBackToBuilder={() => navigateTo(SCREENS.OPERATOR_BUILDER)}
-          onClose={() => navigateTo(SCREENS.LANDING)}
-        />
-      )}
+        {screen === SCREENS.OPERATOR_REVIEW && (
+          <OperatorReviewView
+            onBackToBuilder={() => navigateTo(SCREENS.OPERATOR_BUILDER)}
+            onClose={() => navigateTo(SCREENS.LANDING)}
+          />
+        )}
+      </Suspense>
 
       {/* Modals & Drawers */}
       {showAsk && (

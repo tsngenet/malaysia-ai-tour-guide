@@ -3381,3 +3381,16 @@ h1, h2, h3, h4, p {
   background: var(--cloud-white);
   box-shadow: 0 16px 50px rgba(0,0,0,0.24);
 }
+
+/* Lazy-loaded screen fallback */
+.screen-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  padding: 24px;
+  color: var(--brand-red, #C8102E);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}

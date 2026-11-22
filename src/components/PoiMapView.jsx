@@ -61,9 +61,10 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
   const drag = useRef(null);
 
   useEffect(() => {
-    if (!wrap.current) return undefined;
-    const ro = new ResizeObserver(() => setPxW(wrap.current.clientWidth || 700));
-    ro.observe(wrap.current);
+    const el = wrap.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setPxW(el.clientWidth || 700));
+    ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
@@ -123,7 +124,7 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
   const clickOK = () => !drag.current?.moved;
 
   const hoverTip = (id) => (e) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || !wrap.current) return;
     const r = wrap.current.getBoundingClientRect();
     setHover({ id, x: e.clientX - r.left + 12, y: e.clientY - r.top + 12 });
   };

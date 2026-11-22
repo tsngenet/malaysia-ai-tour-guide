@@ -1,0 +1,79 @@
+import { defineConfig, loadEnv } from 'vite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const PRODUCTION_PROJECT_ID = 'msiatguide';
+
+/**
+ * SEO output is build-mode aware so staging can never be indexed.
+ * - Production (mode=production AND project=msiatguide): indexable homepage, sitemap submitted.
+ * - Everything else (staging, preview channels, local builds): noindex + Disallow: /.
+ * Tour codes and operator/review pages are intentionally never listed in the sitemap.
+ */
+function seoForBuildMode(env, mode) {
+  const isProduction = mode === 'production' && env.VITE_FIREBASE_PROJECT_ID === PRODUCTION_PROJECT_ID;
+
+  return {
+    name: 'seo-for-build-mode',
+    transformIndexHtml(html) {
+      if (isProduction) return html;
+      return html.replace('</head>', '  <meta name="robots" content="noindex, nofollow, noarchive" />\n  </head>');
+    },
+    writeBundle() {
+      const outDir = path.resolve(process.cwd(), 'dist');
+
+      const robots = isProduction
+        ? [
+            'User-agent: *',
+            'Allow: /',
+            '',
+            'Sitemap: https://msiatguide.web.app/sitemap.xml',
+            ''
+          ].join('\n')
+        : ['User-agent: *', 'Disallow: /', ''].join('\n');
+
+      const sitemap = isProduction
+        ? [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            '  <url>',
+            '    <loc>https://msiatguide.web.app/</loc>',
+            '    <changefreq>monthly</changefreq>',
+            '    <priority>1.0</priority>',
+            '  </url>',
+            '</urlset>',
+            ''
+          ].join('\n')
+        : [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            '</urlset>',
+            ''
+          ].join('\n');
+
+      fs.writeFileSync(path.join(outDir, 'robots.txt'), robots);
+      fs.writeFileSync(path.join(outDir, 'sitemap.xml'), sitemap);
+    }
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  return {
+    plugins: [seoForBuildMode(env, mode)],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/@firebase') || id.includes('node_modules/firebase')) {
+              return 'firebase';
+            }
+            if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) {
+              return 'react';
+            }
+          }
+        }
+      }
+    }
+  };
+});

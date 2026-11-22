@@ -1,0 +1,18 @@
+{
+  "dateKey": "2026-11-22",
+  "totalCalls": 1,
+  "totalInputTokens": 11,
+  "totalOutputTokens": 57,
+  "totalCostUsd": 0,
+  "trips": {
+    "client_127.0.0.1": 1
+  },
+  "drivers": {},
+  "ips": {
+    "127.0.0.1": 1
+  },
+  "activeReservations": {},
+  "unconfirmedTimeoutCalls": 0,
+  "unconfirmedTimeoutCostUsd": 0,
+  "history": []
+}

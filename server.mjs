@@ -134,12 +134,18 @@ Instructions:
 function generateGroundedFallbackResponse(question, place, lang, knowledgeContext = '') {
   const q = question.toLowerCase();
   const p = (place || '').toLowerCase();
+  const effectiveLang = /[\u4e00-\u9fa5]/.test(question) ? 'zh' : lang;
 
   const isBatuCaves = p.includes('batu') || q.includes('batu') || q.includes('cave');
-  const isPutra = p.includes('putra') || p.includes('mosque') || p.includes('pink') || q.includes('mosque');
+  const isNationalMosque = p.includes('negara') || q.includes('negara') || p.includes('国家清真寺') || q.includes('国家清真寺');
+  const isPutra = (
+    p.includes('putra') || p.includes('pink') || p.includes('布特拉') || p.includes('粉红') ||
+    q.includes('putra') || q.includes('pink') || q.includes('布特拉') || q.includes('粉红') ||
+    p.includes('putrajaya') || q.includes('putrajaya')
+  ) && !isNationalMosque;
   const isMelaka = p.includes('melaka') || p.includes('dutch') || p.includes('famosa') || p.includes('jonker') || q.includes('melaka');
 
-  if (lang === 'zh') {
+  if (effectiveLang === 'zh') {
     if (q.includes('吃') || q.includes('美食') || q.includes('餐')) {
       if (isMelaka) return '马六甲最著名的特色美食包括鸡场街的海南鸡饭粒、娘惹叻沙（Nyonya Laksa）、椰糖煎蕊（Cendol）以及娘惹传统糕点。许多店铺营业至傍晚。';
       if (isBatuCaves) return '黑风洞山下入口处有新鲜现剖椰子水（约RM 6-8）以及地道的南印度飞饼（Roti Canai）与拉茶。';
@@ -147,13 +153,14 @@ function generateGroundedFallbackResponse(question, place, lang, knowledgeContex
     }
     if (q.includes('衣') || q.includes('服装') || q.includes('着装') || q.includes('礼仪')) {
       if (isPutra) return '布特拉清真寺要求非穆斯林访客着装遮盖双肩与膝盖，女性需遮盖头发。清真寺游客入口处提供免费连帽红袍租借。';
+      if (isNationalMosque) return '国家清真寺（Masjid Negara）要求访客着装庄重大方，双肩与膝盖需遮盖。入口处备有紫色长袍与女性头巾供借用。';
       if (isBatuCaves) return '进入黑风洞庙宇需穿着过膝裤或长裙，双肩需遮盖。现场也提供围纱租赁服务。';
       return '参观马来西亚宗教及文化场所时，建议穿着得体舒适，避免露出肩膀和膝盖，进入寺庙前请脱鞋。';
     }
     return `关于 ${place || '此景点'}：这是马来西亚著名的文化地标。您可以边欣赏独特的建筑与历史风貌，边向我们随时询问周边实用出行贴士！`;
   }
 
-  if (lang === 'ms') {
+  if (effectiveLang === 'ms') {
     if (q.includes('makan') || q.includes('restoran')) {
       if (isMelaka) return 'Di Melaka dan Jonker Street, anda boleh menikmati nasi ayam bebola, cendol gula Melaka, dan masakan Nyonya asli.';
       return 'Malaysia kaya dengan pelbagai hidangan enak seperti nasi lemak, roti canai, dan buah-buahan tropika segar.';
@@ -170,6 +177,7 @@ function generateGroundedFallbackResponse(question, place, lang, knowledgeContex
 
   if (q.includes('dress') || q.includes('wear') || q.includes('code') || q.includes('etiquette') || q.includes('rule')) {
     if (isPutra) return 'At Putra Mosque, modest attire covering shoulders and knees is mandatory. Free robes are provided for visitors at the entrance counter.';
+    if (isNationalMosque) return 'At the National Mosque (Masjid Negara), modest dress covering shoulders and knees is required. Complimentary purple robes and headscarves are provided at the visitor entrance.';
     if (isBatuCaves) return 'At Batu Caves, knees and shoulders must be covered to climb the 272 stairs to the main temple cave. Sarongs can be rented at the foot of the stairs.';
     return 'For heritage and religious sites in Malaysia, modest dress covering shoulders and knees is required, and shoes should be removed before entering prayer areas.';
   }

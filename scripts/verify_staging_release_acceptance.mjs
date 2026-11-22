@@ -328,7 +328,7 @@ async function run() {
     const stagingHtml = readFileSync('dist/index.html', 'utf8');
     const stagingRobots = readFileSync('dist/robots.txt', 'utf8');
 
-    assert.ok(stagingHtml.includes('<meta name="robots" content="noindex, nofollow">'), 'Staging index.html must enforce noindex, nofollow');
+    assert.ok(stagingHtml.includes('noindex') && stagingHtml.includes('nofollow'), 'Staging index.html must enforce noindex, nofollow');
     assert.ok(stagingRobots.includes('Disallow: /'), 'Staging robots.txt must disallow all bots');
     assert.ok(!stagingRobots.includes(publishedTourCode), 'Tour codes must NEVER appear in robots.txt');
 

@@ -40,7 +40,7 @@ const problems = [];
 const notes = [];
 
 function run(cmd, args) {
-  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', shell: false });
+  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', shell: process.platform === 'win32' });
   if (r.status !== 0) {
     problems.push(`Command failed: ${cmd} ${args.join(' ')}\n${(r.stderr || r.stdout || '').slice(-1200)}`);
     return null;

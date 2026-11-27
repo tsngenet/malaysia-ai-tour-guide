@@ -4,18 +4,19 @@
  * Run: npm run test:e2e:poi
  */
 import http from 'node:http';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { execSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
 const PROJECT = 'demo-poi-e2e';
-const DIST = '/tmp/poi-e2e-dist';
+const DIST = mkdtempSync(join(tmpdir(),'poi-e2e-dist-'));
 const PORT = 4173;
 const BASE = `http://127.0.0.1:${PORT}`;
 
-execSync(`npx vite build --outDir ${DIST} --emptyOutDir`, {
+execSync(`npx vite build --outDir "${DIST}" --emptyOutDir`, {
   stdio: 'ignore',
   env: { ...process.env, VITE_USE_FIREBASE_EMULATOR: 'true', VITE_FIREBASE_PROJECT_ID: PROJECT, VITE_FIREBASE_API_KEY: 'demo-key-not-real' }
 });
@@ -33,7 +34,7 @@ const t = async (name, fn) => {
 };
 
 const exe = ['/usr/local/bin/google-chrome', '/usr/bin/google-chrome'].find(existsSync);
-const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const browser = await chromium.launch(process.platform==='win32'?{channel:'chrome',headless:true}:{ executablePath: exe, args: ['--no-sandbox'] });
 const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const ctx = await browser.newContext(phone);
 const page = await ctx.newPage();
@@ -76,6 +77,16 @@ try {
     assert.match(await page.locator('[role=status]').first().innerText(), /skipped 39/);
   });
 
+  await t('Ipoh pilot import is reviewed, not approved; re-import skips duplicates', async () => {
+    await page.getByText('Load Ipoh pilot candidates').click();await page.waitForSelector('text=Dry run');
+    assert.match(await page.locator('[role=status]').first().innerText(),/Total 7/);
+    await page.getByText('Apply import').click();await page.waitForSelector('text=Import report (applied)');
+    const count=await page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('mytguide_poi_master_v1')).pois).filter(p=>p.status==='needs_review').length);
+    assert.equal(count,46);
+    await page.getByText('Load Ipoh pilot candidates').click();await page.waitForSelector('text=Dry run');
+    assert.match(await page.locator('[role=status]').first().innerText(),/skipped 7/);
+  });
+
   await t('map: driver sees Kuala Lumpur 19 needs-review; Chinese names display; exact pins only when verified', async () => {
     await page.goto(`${BASE}/#/map`); await page.reload();
     await page.waitForSelector('.poi-state');
@@ -108,8 +119,8 @@ try {
     await page.getByTestId('btn-save-draft').click();
     await page.waitForFunction(() => /saved to secure cloud/.test(document.querySelector('[data-testid=save-message]')?.innerText || ''));
     assert.match(await page.getByTestId('save-message').innerText(), /saved to secure cloud/);
-    const local = await page.evaluate(() => JSON.parse(localStorage.getItem('mytguide_tours_store_v1')));
-    const draft = Object.values(local).find((x) => x.tourId.startsWith('custom-tour-'));
+    const drafts = await page.evaluate(() => {const s=JSON.parse(localStorage.getItem('mytguide_driver_session_v1'));return Object.values(JSON.parse(localStorage.getItem('mytguide_private_drafts_v1:'+s.uid)||'{}'));});
+    const draft = drafts.find((x) => x.tourId.startsWith('custom-tour-'));
     draftTourId = draft.tourId;
     const stops = draft.stops.filter((s) => s.poiRef);
     assert.equal(stops.length, 2);
@@ -165,7 +176,8 @@ try {
   });
 } finally {
   await browser.close();
-  server.close();
+  await new Promise(resolve=>server.close(resolve));
+  rmSync(DIST,{recursive:true,force:true});
 }
 console.log(`\nE2E (emulator, synthetic data): ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

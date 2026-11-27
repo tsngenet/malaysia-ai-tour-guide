@@ -97,7 +97,7 @@ export function recorderRemaining(s,now=Date.now()) {
   for(let i=s.cursor;i<s.stops.length;i++) {
     const st=s.stops[i],v=s.visits[i];
     if(v.status==='arrived') minutes+=Math.max(0,st.visitMinutes-Math.floor((now-Date.parse(v.arrivedAt))/60000));
-    else {minutes+=st.travelMinutes+st.visitMinutes;unknown ||= st.travelUnknown;}
+    else {minutes+=st.travelMinutes+st.visitMinutes;unknown ||= st.travelUnknown || (i===s.cursor&&s.visits[i-1]?.status==='skipped');}
     if(st.day!==s.stops[s.cursor]?.day) unknown=true;
   }
   return {remaining:visits.length,minutes,unknown,estimatedFinish:iso(now+minutes*60000)};

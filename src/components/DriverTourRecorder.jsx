@@ -4,6 +4,7 @@ import {createRecorderSession,recordArrival,recordDeparture,skipRecorderStop,upd
 import {listRecorderSessions,commitRecorderSession,readRecorderPhoto} from '../lib/recorderDb.js';
 import {readPhotoGps} from '../lib/photoExif.js';
 import {navigationLink} from '../lib/mapsLinks.js';
+import {recordedTourContext,answerItineraryQuestion} from '../lib/itineraryAssistant.js';
 
 const clock = value => value ? new Intl.DateTimeFormat('en-MY',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value)) : '—';
 const date = value => new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(value));
@@ -16,6 +17,7 @@ export function DriverTourRecorder({uid,tour,onClose}) {
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [tracking,setTracking]=useState(false),[fix,setFix]=useState(null),[gpsStatus,setGpsStatus]=useState('GPS is off');
   const [note,setNote]=useState(''),[now,setNow]=useState(Date.now());
+  const [guideQuestion,setGuideQuestion]=useState(''),[guideReply,setGuideReply]=useState('');
   const current=useRef(null), queue=useRef(Promise.resolve()), alive=useRef(true), activeBusy=useRef(false);
   const choose=s=>{current.current=s;setSession(s);setNote(s?.visits[s.cursor]?.notes||'');};
   useEffect(()=>{
@@ -109,6 +111,9 @@ export function DriverTourRecorder({uid,tour,onClose}) {
     download(photo.blob,meta.name);
   });
   const remaining=session?recorderRemaining(session,now):null;
+  const guideContext=recordedTourContext(session,now);
+  function askRoute(q){setGuideQuestion(q);setGuideReply(answerItineraryQuestion(q,guideContext)||'This offline route helper supports next stop, remaining itinerary, finish time and closing risks. Live traffic and venue facts are not available here.');}
+  useEffect(()=>{setGuideReply('')},[session?.id,session?.cursor,session?.visits[session?.cursor]?.status]);
   const stop=session?.stops[session.cursor],visit=session?.visits[session.cursor];
   const done=session?.visits.filter(v=>v.status==='visited').length||0;
   const skipped=session?.visits.filter(v=>v.status==='skipped').length||0;
@@ -149,6 +154,7 @@ export function DriverTourRecorder({uid,tour,onClose}) {
       <div className="recorder-row"><button className="btn-secondary" onClick={()=>download(new Blob([JSON.stringify(session,null,2)],{type:'application/json'}),'tour-record-'+session.id+'.json')}>Export private JSON</button><span className="recorder-muted">Metadata and GPS only; original photos separately.</span></div>
       </>}
     </div>
+    {session&&!session.endedAt&&<section className="operator-section-card"><h3>Ask Route Guide</h3><p className="recorder-muted">Offline itinerary calculation, not live AI. No private GPS or notes are sent anywhere.</p><div className="recorder-row">{['Next stop','Remaining itinerary','Estimated finish','Closing risks'].map(q=><button type="button" className="btn-secondary" key={q} onClick={()=>askRoute(q)}>{q}</button>)}</div><form onSubmit={e=>{e.preventDefault();askRoute(guideQuestion)}}><label htmlFor="route-guide-question">Ask about your remaining route</label><div className="recorder-row"><input id="route-guide-question" className="form-input" value={guideQuestion} onChange={e=>setGuideQuestion(e.target.value)} placeholder="What time will we finish?"/><button className="btn-primary" type="submit" disabled={!guideQuestion.trim()}>Ask</button></div></form>{guideReply&&<p role="status" className="route-guide-answer" style={{whiteSpace:'pre-wrap'}}>{guideReply}</p>}</section>}
     {session&&<section className="operator-section-card"><h3>Visit log</h3><ol className="recorder-log">{session.stops.map((s,i)=>{const v=session.visits[i];return <li key={i}><div><strong>{s.title.en}</strong><small>{v.status} · {v.actualMinutes===null?'—':v.actualMinutes+' min actual'}</small>{v.arrivedAt&&<small>{clock(v.arrivedAt)}–{clock(v.departedAt)}</small>}{v.notes&&<small>{v.notes}</small>}</div>{v.photos.map(p=><button key={p.id} type="button" className="btn-subtle" onClick={()=>getPhoto(p)}>Photo · {p.name}</button>)}</li>})}</ol></section>}
     {history.length>0&&<section className="operator-section-card"><h3>My tour history</h3>{history.map(s=><div className="recorder-row" key={s.id}><span>{s.title} · {date(s.startedAt)} · {s.endedAt?'Completed':'In progress'}</span><button type="button" className="btn-subtle" disabled={busy||tracking||(!session?.endedAt&&!!session&&session.id!==s.id)} onClick={()=>choose(s)}>Open</button></div>)}</section>}
   </div>;

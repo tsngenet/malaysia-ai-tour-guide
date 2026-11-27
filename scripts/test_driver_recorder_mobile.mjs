@@ -25,6 +25,8 @@ try{
  await page.locator('.select-template').selectOption('tpl-ipoh-driver-pilot');
  await page.getByRole('button',{name:'My Tour Recorder',exact:true}).click();
  await page.getByRole('button',{name:'Start recording tour',exact:true}).click();
+ await page.getByRole('button',{name:'Next stop',exact:true}).click();await page.locator('.route-guide-answer').waitFor();assert.match(await page.locator('.route-guide-answer').innerText(),/Kellie/);
+ await page.getByRole('button',{name:'Estimated finish',exact:true}).click();assert.match(await page.locator('.route-guide-answer').innerText(),/Estimated finish:/);
  await page.getByRole('button',{name:'Enable foreground GPS',exact:true}).click();
  await page.getByText('Foreground GPS active',{exact:false}).waitFor({timeout:30000});
  await page.getByText('GPS indicates you are near this stop.',{exact:false}).waitFor();

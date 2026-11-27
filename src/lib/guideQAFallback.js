@@ -9,7 +9,7 @@ export function generateGroundedAnswer({ question = '', placeName = '', stop = n
   const p = (placeName || stop?.name || '').toLowerCase();
   const lang = /[\u4e00-\u9fa5]/.test(question) ? 'zh' : language;
 
-  const isBatuCaves = p.includes('batu') || q.includes('batu') || q.includes('cave');
+  const isBatuCaves = /\bbatu\s+caves?\b/i.test(p) || /\bbatu\s+caves?\b/i.test(q) || p.includes('黑风洞') || q.includes('黑风洞');
   const isNationalMosque = p.includes('negara') || q.includes('negara') || p.includes('国家清真寺') || q.includes('国家清真寺') || stop?.placeId === 'masjid-negara' || stop?.placeId === 'national-mosque';
   const isPutra = (
     p.includes('putra') || p.includes('pink') || p.includes('布特拉') || p.includes('粉红') ||

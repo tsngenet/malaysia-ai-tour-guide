@@ -10,6 +10,8 @@ import { getPicks, clearPicks } from '../data/itineraryPicks.js';
 import { parseOptionalCoordinates } from '../lib/tourSerialization.js';
 import { navigationLink, routeLinks } from '../lib/mapsLinks.js';
 import { DriverTourRecorder } from './DriverTourRecorder.jsx';
+import { PassengerPoster } from './PassengerPoster.jsx';
+import '../styles/poster.css';
 import {
   calculateSchedule,
   generateTourCode,
@@ -78,6 +80,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   const [driverSession, setDriverSession] = useState(null);
   const [savedDrafts, setSavedDrafts] = useState([]);
   const [showRecorder,setShowRecorder]=useState(false);
+  const [poster,setPoster]=useState(null);
   const verifiedUid = useRef(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
@@ -149,6 +152,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
   function resetWorkspace() {
     setShowRecorder(false);
+    setPoster(null);
     setActiveTour(TOURS[DEFAULT_TOUR_ID]);
     setTitleEn(TOURS[DEFAULT_TOUR_ID].title?.en || '');
     setStartTime(TOURS[DEFAULT_TOUR_ID].startTime || '08:30');
@@ -577,6 +581,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
     if(!stops.length){setSaveMessage('Add at least one stop before starting a tour.');return;}
     setShowRecorder(true);
   }
+  if(poster) return <PassengerPoster tour={poster.tour} confirmed={poster.confirmed} onClose={()=>setPoster(null)}/>;
   if(showRecorder&&driverSession) return <DriverTourRecorder key={driverSession.uid} uid={driverSession.uid} tour={{...activeTour,title:{...activeTour.title,en:titleEn},startTime,stops}} onClose={()=>setShowRecorder(false)}/>;
   return (
     <div className="operator-container">
@@ -589,6 +594,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
         </div>
         <div className="operator-header-actions">
           <button type="button" className="btn-primary" onClick={openRecorder}>My Tour Recorder</button>
+          <button type="button" className="btn-secondary" onClick={()=>setPoster({tour:{...activeTour,title:{...activeTour.title,en:titleEn},startTime,stops},confirmed:false})}>Preview Poster</button>
           <button type="button" className="btn-secondary" onClick={onSwitchToReview}>
             🛡️ Review Queue
           </button>
@@ -1224,6 +1230,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
             </div>
 
             <div className="modal-actions-stacked">
+              {publishedSnapshot&&<button type="button" className="btn-primary" onClick={()=>{setShowQrModal(false);setPoster({tour:publishedSnapshot,confirmed:true});}}>Published Poster</button>}
               <button
                 type="button"
                 className="btn-secondary"

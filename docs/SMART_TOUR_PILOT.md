@@ -13,3 +13,9 @@ Branch: feature/smart-tour-ipoh, based on 5c0f3a7.
 ## Checkpoint 2 - private driver recorder
 - Separate driver-only recorder with actual arrival/departure, skip, notes, foreground GPS and original photo storage. Local IndexedDB, owner-scoped and optimistic revision checks; no cloud sync or encryption. GPS pauses in background; arrival confirmation is manual. JPEG EXIF GPS preferred, fresh device fix fallback, unknown remains unknown. Export JSON and original photos separately. No sharing of private data.
 - Seven unit tests and real Auth/Firestore emulator mobile test passed (GPS, arrival, note, photo, departure, skip, reload, owner checks and account switch). Staging build passed.
+
+## Checkpoint 3 - poster and itinerary-aware assistant
+- Draft and confirmed published posters use bilingual timeline, optional user-authorized photos, PNG raster export and print styling. Drafts have no QR; confirmed snapshot QR decodes to the passenger link. Photos are intentionally not copied from screenshots, auto-published from recorder, or uploaded. PNG output is local.
+- Offline route helper calculates next stop, remaining itinerary, finish time and entered closing risks from recorded progress; passenger guide uses the published plan only. Skipped preceding stops invalidate timing certainty. General cave queries no longer mistakenly match Batu Caves.
+- Three poster model and four route assistant/fallback unit tests; mobile poster/recorder tests passed against demo Auth/Firestore, including true QR decoding and public passenger access. Original API provider remains disabled on static Hosting unless a backend is configured.
+- Real traffic, live hours, paid AI and background GPS remain unimplemented. No credential changes, no production data or deployments.

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { getTranslation } from '../lib/i18n.js';
 import { getGroundedKnowledgeText } from '../data/knowledge.js';
 import { generateGroundedAnswer } from '../lib/guideQAFallback.js';
+import {plannedTourContext,answerItineraryQuestion} from '../lib/itineraryAssistant.js';
 import { IconSend, IconClose, IconAsk } from './common/Icons.jsx';
 
 export function AskGuideModal({ currentStop, tour, language, onClose }) {
@@ -48,7 +49,7 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
     ]
   };
 
-  const samplePrompts = sampleQuestionsByLang[language] || sampleQuestionsByLang.en;
+  const samplePrompts = [...(language==='zh'?['下一站','剩余行程','预计结束时间']:['Next stop','Remaining itinerary','Estimated finish']),...(sampleQuestionsByLang[language] || sampleQuestionsByLang.en)];
 
   async function handleAsk(qText) {
     const query = (qText || question).trim();
@@ -64,6 +65,8 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
       : '';
 
     try {
+      const routeAnswer=answerItineraryQuestion(query,plannedTourContext(tour,currentStop,language),language);
+      if(routeAnswer){setAnswerSource('itinerary');setAnswer(routeAnswer);return;}
       if (!hasLiveGuideApi) {
         // Production's Hosting rewrite serves HTML at /api/ask; do not make a fake API call.
         setAnswerSource('prepared');
@@ -174,9 +177,9 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
           {answer && (
             <div className="guide-response-card success">
               <div className="guide-response-header">
-                <span className="guide-badge-pill">{answerSource === 'prepared' ? '📖 Built-in guide notes (not live AI)' : 'Guide server response'}</span>
+                <span className="guide-badge-pill">{answerSource === 'itinerary' ? 'Published itinerary calculation (not live traffic)' : answerSource === 'prepared' ? 'Built-in guide notes (not live AI)' : 'Guide server response'}</span>
               </div>
-              <p className="guide-answer-text">{answer}</p>
+              <p className="guide-answer-text" style={{whiteSpace:'pre-wrap'}}>{answer}</p>
               {answerSource === 'prepared' && (
                 <p className="modal-sub">This is prepared tour information, not a live AI answer. Verify current hours, prices and visitor rules with the venue.</p>
               )}

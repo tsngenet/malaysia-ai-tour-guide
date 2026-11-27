@@ -88,3 +88,16 @@ test('Ipoh candidates import as seven review-only entries without invented GPS',
  const plan=planImport(entries,[],{namespace:'ipoh-driver-pilot-2026-11'});
  assert.ok(plan);
 });
+
+test('public serialization strips nested draft and unsupported rule fields',()=>{
+ const raw={stopId:'test',durationMinutes:20,title:{en:'Name',zh:'中文',ja:'legacy',secret:'private'},coordinates:{lat:4.6,lng:101.1,private:'x'},heroVisual:{type:'photo',imageUrl:'https://example.test/photo.jpg',focalPoint:'center'},customNarration:{en:'draft note'},poiRef:{poiId:'abc',poiVersion:1,label:'Name',sourceStatus:'needs_review',name:{en:'Name',private:'secret'},summary:{en:'unreviewed'},state:'Perak',city:'Ipoh',snapshotAt:'date',coordinates:{lat:4.6,lng:101.1},durationBasis:'draft'}};
+ const [pub]=serializePublishedTourStops([raw]);
+ assert.deepEqual(pub.title,{en:'Name',zh:'中文'});
+ assert.deepEqual(pub.poiRef,{poiId:'abc',poiVersion:1,label:'Name',sourceStatus:'needs_review',name:{en:'Name'},summary:{}});
+ assert.ok(!pub.coordinates&&!pub.heroVisual&&!pub.customNarration);
+ assert.equal(raw.poiRef.summary.en,'unreviewed');
+ const [approved]=serializePublishedTourStops([{...raw,poiRef:{...raw.poiRef,sourceStatus:'approved'}}]);
+ assert.deepEqual(approved.coordinates,{lat:4.6,lng:101.1});
+ assert.deepEqual(approved.heroVisual,{type:'photo',imageUrl:'https://example.test/photo.jpg'});
+ assert.deepEqual(approved.poiRef.summary,{en:'unreviewed'});
+});

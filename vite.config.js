@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 
 const PRODUCTION_PROJECT_ID = 'msiatguide';
 
@@ -19,8 +20,8 @@ function seoForBuildMode(env, mode) {
       if (isProduction) return html;
       return html.replace('</head>', '  <meta name="robots" content="noindex, nofollow, noarchive" />\n  </head>');
     },
-    writeBundle() {
-      const outDir = path.resolve(process.cwd(), 'dist');
+    writeBundle(options) {
+      const outDir = path.resolve(process.cwd(), options.dir || 'dist');
 
       const robots = isProduction
         ? [
@@ -53,6 +54,24 @@ function seoForBuildMode(env, mode) {
 
       fs.writeFileSync(path.join(outDir, 'robots.txt'), robots);
       fs.writeFileSync(path.join(outDir, 'sitemap.xml'), sitemap);
+      // Precache only the static build output, not arbitrary network responses.
+      const files=[];
+      function walk(dir,rel=''){
+        for(const name of fs.readdirSync(dir).sort()){
+          const file=path.join(dir,name),relative=rel?rel+'/'+name:name;
+          if(fs.statSync(file).isDirectory())walk(file,relative);
+          else if(relative!=='sw.js'&&/\.(html|js|css|svg|png|jpe?g|webp|woff2?|webmanifest)$/i.test(relative))files.push(relative);
+        }
+      }
+      walk(outDir);
+      const swFile=path.join(outDir,'sw.js');
+      let worker=fs.readFileSync(swFile,'utf8');
+      const hash=createHash('sha256').update(worker);
+      for(const name of files)hash.update(name).update(fs.readFileSync(path.join(outDir,name)));
+      worker=worker.replace('__BUILD_HASH__',hash.digest('hex').slice(0,20))
+        .replace(/\/\*__PRECACHE_START__\*\/[\s\S]*?\/\*__PRECACHE_END__\*\//,JSON.stringify(files.map(f=>'/'+f)));
+      fs.writeFileSync(swFile,worker);
+
     }
   };
 }

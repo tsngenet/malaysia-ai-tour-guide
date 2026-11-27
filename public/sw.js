@@ -1,46 +1,35 @@
-const CACHE = 'tour-guide-v3';
-const PRECACHE = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/favicon.svg',
-  '/apple-touch-icon.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png'
-];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
-  );
+// The Vite build substitutes a content hash and the exact public app-shell file list.
+const CACHE='mytguide-shell-__BUILD_HASH__';
+const PRECACHE=/*__PRECACHE_START__*/['/index.html','/manifest.webmanifest','/favicon.svg']/*__PRECACHE_END__*/;
+const STATIC=new Set(PRECACHE);
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(PRECACHE.map(url=>new Request(url,{cache:'reload',credentials:'omit'})))));
+  // An update waits for existing tabs to close; do not replace a running recorder's app shell.
 });
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate',event=>{
+  event.waitUntil((async()=>{
+    const keys=await caches.keys();
+    await Promise.all(keys.filter(key=>(key.startsWith('mytguide-shell-')||key==='tour-guide-v3')&&key!==CACHE).map(key=>caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
-
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response && response.status === 200) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() =>
-        caches.match(event.request).then(
-          (hit) => hit || (event.request.mode === 'navigate' ? caches.match('/index.html') : undefined)
-        )
-      )
-  );
+function appNavigation(path){
+  return path==='/'||path==='/index.html'||/^\/(operator|map|poi|review|place|live|tour|t)(\/.*)?$/.test(path);
+}
+self.addEventListener('fetch',event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==self.location.origin)return;
+  // Never intercept Firebase, APIs, location history, photo blobs, or arbitrary network responses.
+  if(request.mode==='navigate'&&appNavigation(url.pathname)){
+    event.respondWith(fetch(request).catch(async()=>{
+      const cache=await caches.open(CACHE);
+      return (await cache.match('/index.html'))||new Response('Offline. Open the app online once to install the app shell.',{status:503,headers:{'Content-Type':'text/plain'}});
+    }));
+    return;
+  }
+  if(url.search||!STATIC.has(url.pathname))return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    return (await cache.match(url.pathname))||fetch(request);
+  })());
 });

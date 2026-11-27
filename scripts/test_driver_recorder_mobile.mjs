@@ -1,0 +1,68 @@
+import {createServer} from 'vite';
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+process.env.VITE_USE_FIREBASE_EMULATOR='true';
+process.env.VITE_FIREBASE_PROJECT_ID='demo-smart-tour';
+process.env.VITE_FIREBASE_API_KEY='demo-key-not-real';
+const server=await createServer({mode:'development',server:{host:'127.0.0.1',port:4178,strictPort:true}});
+await server.listen();
+let browser;
+try{
+ browser=await chromium.launch({channel:'chrome',headless:true});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,geolocation:{latitude:4.4754,longitude:101.0878,accuracy:8},permissions:['geolocation']});
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const base='http://127.0.0.1:4178';
+ const signIn=async(email)=>{
+   await page.getByTestId('driver-login-btn').click();
+   await page.getByTestId('login-email-input').fill(email);
+   await page.getByTestId('login-password-input').fill('Synthetic-pass-123');
+   await page.getByTestId('login-submit-btn').click();
+   await page.getByTestId('driver-logout-btn').waitFor({timeout:30000});
+ };
+ await page.goto(base+'/#/operator');
+ await signIn('recorder-a@example.test');
+ await page.locator('.select-template').selectOption('tpl-ipoh-driver-pilot');
+ await page.getByRole('button',{name:'My Tour Recorder',exact:true}).click();
+ await page.getByRole('button',{name:'Start recording tour',exact:true}).click();
+ await page.getByRole('button',{name:'Enable foreground GPS',exact:true}).click();
+ await page.getByText('Foreground GPS active',{exact:false}).waitFor({timeout:30000});
+ await page.getByText('GPS indicates you are near this stop.',{exact:false}).waitFor();
+ await page.getByRole('button',{name:'Mark arrival',exact:true}).click();
+ await page.getByRole('button',{name:'Mark departure',exact:true}).waitFor();
+ await page.getByLabel('Private visit note').fill('Synthetic private parking note');
+ await page.getByRole('button',{name:'Save note',exact:true}).click();
+ await page.getByLabel('Capture or choose a photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVjUAAAAASUVORK5CYII=','base64')});
+ await page.getByText('synthetic.png · device_fix',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Mark departure',exact:true}).click();
+ await page.getByRole('heading',{name:'Tasik Cermin 1, Ipoh',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Skip stop',exact:true}).click();
+ await page.getByRole('heading',{name:"CJ12 - People's Park Chang Jiang White Coffee",exact:true}).waitFor();
+ await page.getByRole('button',{name:'Back to planner',exact:true}).click();
+ await page.reload();
+ await page.getByTestId('driver-logout-btn').waitFor();
+ await page.getByRole('button',{name:'My Tour Recorder',exact:true}).click();
+ await page.getByRole('heading',{name:"CJ12 - People's Park Chang Jiang White Coffee",exact:true}).waitFor();
+ await page.getByText('Synthetic private parking note',{exact:true}).waitFor();
+ const persisted=await page.evaluate(async()=>{
+   const {listRecorderSessions,readRecorderPhoto,commitRecorderSession}=await import('/src/lib/recorderDb.js');
+   const session=JSON.parse(localStorage.getItem('mytguide_driver_session_v1'));
+   const records=await listRecorderSessions(session.uid),r=records[0];
+   const ph=r.visits[0].photos[0];
+   let conflict=false;
+   try{await commitRecorderSession(session.uid,r,r.revision-1)}catch{conflict=true}
+   return {cursor:r.cursor,visited:r.visits[0].status,skipped:r.visits[1].status,samples:r.samples.length,photo:!!(await readRecorderPhoto(session.uid,ph.id)),other:!!(await readRecorderPhoto('not-owner',ph.id)),conflict};
+ });
+ assert.equal(persisted.cursor,2);assert.equal(persisted.visited,'visited');assert.equal(persisted.skipped,'skipped');assert.ok(persisted.samples>=1&&persisted.photo&&!persisted.other&&persisted.conflict);
+ const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+ assert.ok(widths.scroll<=widths.client+2,JSON.stringify(widths));
+ fs.mkdirSync('audit_screenshots',{recursive:true});await page.screenshot({path:'audit_screenshots/driver-recorder-mobile.png'});
+ await page.getByRole('button',{name:'Back to planner',exact:true}).click();
+ await page.getByTestId('driver-logout-btn').click();await page.getByTestId('driver-login-btn').waitFor();
+ await signIn('recorder-b@example.test');
+ await page.getByRole('button',{name:'My Tour Recorder',exact:true}).click();
+ await page.getByRole('button',{name:'Start recording tour',exact:true}).waitFor();
+ assert.equal(await page.getByText('Synthetic private parking note',{exact:true}).count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: real Auth emulator, opt-in foreground GPS, arrival, note, photo, departure, skip, reload, IndexedDB ownership/revision, cross-account UI isolation, mobile layout');
+}finally{await browser?.close();await server.close();}

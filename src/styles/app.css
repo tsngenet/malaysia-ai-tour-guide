@@ -3400,3 +3400,16 @@ h1, h2, h3, h4, p {
 .route-link-row {display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px;}
 .route-segment-link {font-size:12px; padding:6px 10px; border:1px solid currentColor; border-radius:8px; text-decoration:none;}
 .smart-leg-controls .form-input {max-width:100%; min-width:0; box-sizing:border-box;}
+
+/* Private recorder */
+.driver-recorder .operator-section-card {color:var(--charcoal);}
+.recorder-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0;}
+.recorder-stats>div{background:var(--soft-grey);padding:10px;border-radius:10px;display:grid;gap:4px;}
+.recorder-stats strong{font-size:20px;}.recorder-stats span,.recorder-muted{font-size:12px;color:var(--text-muted);}
+.recorder-current{padding:14px;border:1px solid var(--border-grey);border-radius:12px;margin:12px 0;}
+.recorder-current h2{margin:12px 0 4px;}.recorder-current p{margin:8px 0;}
+.recorder-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;overflow-wrap:anywhere;}
+.recorder-row button,.recorder-gps button{min-height:44px;}.recorder-current input[type=file]{max-width:100%;margin:8px 0;}
+.recorder-current textarea{width:100%;}.recorder-gps{border-top:1px solid var(--border-grey);padding:12px 0;}
+.recorder-error{padding:8px;background:#fff1f0;border:1px solid #a10e1a;color:#a10e1a;border-radius:8px;}
+.recorder-log{padding-left:24px;}.recorder-log li{padding:8px 0;border-bottom:1px solid var(--border-light);}.recorder-log small{display:block;color:var(--text-muted);overflow-wrap:anywhere;}

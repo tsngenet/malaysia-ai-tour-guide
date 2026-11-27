@@ -9,6 +9,7 @@ import { PoiStopPicker } from './PoiStopPicker.jsx';
 import { getPicks, clearPicks } from '../data/itineraryPicks.js';
 import { parseOptionalCoordinates } from '../lib/tourSerialization.js';
 import { navigationLink, routeLinks } from '../lib/mapsLinks.js';
+import { DriverTourRecorder } from './DriverTourRecorder.jsx';
 import {
   calculateSchedule,
   generateTourCode,
@@ -76,6 +77,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   // Driver Authentication State (Phase 1C: Genuine Firebase Auth)
   const [driverSession, setDriverSession] = useState(null);
   const [savedDrafts, setSavedDrafts] = useState([]);
+  const [showRecorder,setShowRecorder]=useState(false);
   const verifiedUid = useRef(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
@@ -146,6 +148,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   }
 
   function resetWorkspace() {
+    setShowRecorder(false);
     setActiveTour(TOURS[DEFAULT_TOUR_ID]);
     setTitleEn(TOURS[DEFAULT_TOUR_ID].title?.en || '');
     setStartTime(TOURS[DEFAULT_TOUR_ID].startTime || '08:30');
@@ -569,6 +572,12 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
     }
   }, [activePassengerUrl]);
 
+  function openRecorder() {
+    if(!driverSession){setLoginError('Sign in to access your private tour records.');setShowLoginModal(true);return;}
+    if(!stops.length){setSaveMessage('Add at least one stop before starting a tour.');return;}
+    setShowRecorder(true);
+  }
+  if(showRecorder&&driverSession) return <DriverTourRecorder key={driverSession.uid} uid={driverSession.uid} tour={{...activeTour,title:{...activeTour.title,en:titleEn},startTime,stops}} onClose={()=>setShowRecorder(false)}/>;
   return (
     <div className="operator-container">
       {/* Header */}
@@ -579,6 +588,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
           <p>Drag & drop vetted attractions, insert breaks, calculate live schedules, and publish passenger tour codes.</p>
         </div>
         <div className="operator-header-actions">
+          <button type="button" className="btn-primary" onClick={openRecorder}>My Tour Recorder</button>
           <button type="button" className="btn-secondary" onClick={onSwitchToReview}>
             🛡️ Review Queue
           </button>

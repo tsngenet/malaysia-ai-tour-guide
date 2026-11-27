@@ -9,3 +9,7 @@ Branch: feature/smart-tour-ipoh, based on 5c0f3a7.
 - Fixed local public lookup of drafts. Private local draft listing is filtered by authenticated UID, and published cache uses allowlisted fields. Browser local storage is not encryption; previously stored legacy records are retained and not exposed in the passenger UI.
 - Existing route, integration and unit tests plus focused smart-tour tests and local mobile Playwright test. No production deployment, no new cloud schema, no data writes to live Firebase.
 - Remaining: driver recorder, passenger poster, itinerary-aware assistant, emulator/publication and isolated preview verification.
+
+## Checkpoint 2 - private driver recorder
+- Separate driver-only recorder with actual arrival/departure, skip, notes, foreground GPS and original photo storage. Local IndexedDB, owner-scoped and optimistic revision checks; no cloud sync or encryption. GPS pauses in background; arrival confirmation is manual. JPEG EXIF GPS preferred, fresh device fix fallback, unknown remains unknown. Export JSON and original photos separately. No sharing of private data.
+- Seven unit tests and real Auth/Firestore emulator mobile test passed (GPS, arrival, note, photo, departure, skip, reload, owner checks and account switch). Staging build passed.

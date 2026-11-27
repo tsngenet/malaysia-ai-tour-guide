@@ -4,6 +4,8 @@
  * or custom ad-hoc stops (e.g. hotel pickups, highway rest areas).
  */
 
+import { serializePublishedTourStops } from '../lib/tourSerialization.js';
+
 export const DEFAULT_TOUR_ID = 'kl-putrajaya-melaka-day-tour';
 
 export const INITIAL_TOURS = {
@@ -159,14 +161,50 @@ export function getToursStore() {
   }
 }
 
+// A local public cache is not a private driver database. Never expose drafts or planning notes via a passenger code.
+export function publicTourView(tour) {
+  if (!tour || tour.publicationStatus !== 'published') return null;
+  const fields=['tourId','code','title','publicationStatus','publishedVersion','publishedAt',
+    'availableLanguages','passengerLink','coordinates','scheduleSummary','destination','startTime','summary','routePolyline'];
+  const result={};
+  for(const key of fields) if(tour[key]!==undefined) result[key]=tour[key];
+  result.stops=serializePublishedTourStops(tour.stops||[]);
+  return result;
+}
+const privateKey=uid=>'mytguide_private_drafts_v1:'+uid;
+export function listDriverDrafts(uid) {
+  if(!uid || typeof window==='undefined') return [];
+  try {
+    const legacy=Object.values(getToursStore()).filter(t=>t?.publicationStatus==='draft'&&t.driverUid===uid);
+    const own=JSON.parse(localStorage.getItem(privateKey(uid))||'{}');
+    const map={};
+    for(const t of [...legacy,...Object.values(own)]) {
+      if(t?.publicationStatus==='draft'&&t.driverUid===uid&&t.tourId) map[t.tourId]=t;
+    }
+    return Object.values(map).sort((a,b)=>String(b.lastUpdated||'').localeCompare(String(a.lastUpdated||'')));
+  } catch { return []; }
+}
+
 export function saveTourToStore(tour) {
   if (typeof window === 'undefined' || !tour?.tourId) return;
   try {
-    const current = getToursStore();
-    current[tour.tourId] = tour;
-    localStorage.setItem(TOURS_STORAGE_KEY, JSON.stringify(current));
+    if(tour.publicationStatus==='draft') {
+      if(!tour.driverUid) return false;
+      const key=privateKey(tour.driverUid);
+      const current=JSON.parse(localStorage.getItem(key)||'{}');
+      current[tour.tourId]=tour;
+      localStorage.setItem(key,JSON.stringify(current));
+      return true;
+    }
+    const safe=publicTourView(tour);
+    if(!safe) return false;
+    const current=getToursStore();
+    current[tour.tourId]=safe;
+    localStorage.setItem(TOURS_STORAGE_KEY,JSON.stringify(current));
+    return true;
   } catch (e) {
     console.error('Failed to save tour to store', e);
+    return false;
   }
 }
 
@@ -177,18 +215,21 @@ export function saveTourToStore(tour) {
  * REQUIREMENT 9: When looking up specific tour codes, never silently fallback to default tour!
  */
 export function getTourById(idOrCode, fallbackToDefault = false) {
-  if (!idOrCode) return fallbackToDefault ? getToursStore()[DEFAULT_TOUR_ID] : null;
+  if (!idOrCode) return fallbackToDefault ? INITIAL_TOURS[DEFAULT_TOUR_ID] : null;
+  if(Object.hasOwn(INITIAL_TOURS,idOrCode)) return INITIAL_TOURS[idOrCode];
+  const sample=Object.values(INITIAL_TOURS).find(t=>t.code?.toLowerCase()===String(idOrCode).toLowerCase());
+  if(sample) return sample;
   const all = getToursStore();
   // 1. Direct match by tourId
-  if (all[idOrCode]) return all[idOrCode];
+  if (all[idOrCode]?.publicationStatus==='published') return publicTourView(all[idOrCode]);
   // 2. Match by tour code (case-insensitive)
   const codeMatch = Object.values(all).find(
-    t => t.code && t.code.toLowerCase() === idOrCode.toLowerCase()
+    t => t.publicationStatus==='published' && t.code && t.code.toLowerCase() === idOrCode.toLowerCase()
   );
-  if (codeMatch) return codeMatch;
+  if (codeMatch) return publicTourView(codeMatch);
   // 3. Fallback only if explicitly requested
   if (fallbackToDefault) {
-    return all[DEFAULT_TOUR_ID];
+    return INITIAL_TOURS[DEFAULT_TOUR_ID];
   }
   return null;
 }
@@ -199,7 +240,7 @@ export function getTourById(idOrCode, fallbackToDefault = false) {
  * If tour is not found, returns null (never silently redirects).
  */
 export async function fetchTourByIdOrCodeAsync(idOrCode) {
-  if (!idOrCode) return getToursStore()[DEFAULT_TOUR_ID];
+  if (!idOrCode) return INITIAL_TOURS[DEFAULT_TOUR_ID];
 
   // 1. Check local cache first
   const localMatch = getTourById(idOrCode, false);
@@ -212,14 +253,14 @@ export async function fetchTourByIdOrCodeAsync(idOrCode) {
     if (remoteTour) {
       // Cache locally for offline resilience
       saveTourToStore(remoteTour);
-      return remoteTour;
+      return publicTourView(remoteTour);
     }
   } catch (err) {
     console.warn('Remote tour fetch failed, checking static fallback:', err);
   }
 
   // 3. Check static initial tours
-  if (INITIAL_TOURS[idOrCode]) return INITIAL_TOURS[idOrCode];
+  if (Object.hasOwn(INITIAL_TOURS,idOrCode)) return INITIAL_TOURS[idOrCode];
   const staticMatch = Object.values(INITIAL_TOURS).find(
     t => t.code && t.code.toLowerCase() === idOrCode.toLowerCase()
   );

@@ -7,6 +7,7 @@ import { newPoiId } from '../poi/schema.js';
 import { isStaff } from '../poi/access.js';
 import { poiStore, usePoiRuntime, setRole, DEMO_ROLES_ENABLED } from '../poi/runtime.js';
 import seedCsv from '../../data/poi/seed_collection.csv?raw';
+import ipohPilotCsv from '../../data/poi/ipoh_driver_pilot.csv?raw';
 import { PoiCard, StatusChip } from './PoiCard.jsx';
 
 const NS = 'handover-2026-11';
@@ -41,11 +42,12 @@ export function PoiCollectView({ onBack, onOpenMap }) {
     );
   }
 
-  function check(src = text, fmt = format) {
+  function check(src = text, fmt = format, sourceNamespace = namespace) {
     setError(''); setResult(null); setDups({}); setAccept({});
     try {
       const entries = fmt === 'json' ? entriesFromJson(src) : entriesFromCsv(src);
-      setPlan(planImport(entries, poiStore.list(), { namespace }));
+      setNamespace(sourceNamespace);
+      setPlan(planImport(entries, poiStore.list(), { namespace:sourceNamespace }));
       setText(src);
     } catch (e) { setPlan(null); setError(`Could not read the file: ${e.message}`); }
   }
@@ -79,7 +81,8 @@ export function PoiCollectView({ onBack, onOpenMap }) {
       <section className="operator-section-card">
         <h3>1. Import</h3>
         <div className="poi-btnrow">
-          <button type="button" className="btn-secondary" onClick={() => { setFormat('csv'); check(seedCsv, 'csv'); }}>Load starter collection (39 rows)</button>
+          <button type="button" className="btn-secondary" onClick={() => { setFormat('csv'); check(seedCsv, 'csv', NS); }}>Load starter collection (39 rows)</button>
+          <button type="button" className="btn-secondary" onClick={() => { setFormat('csv'); check(ipohPilotCsv, 'csv', 'ipoh-driver-pilot-2026-11'); }}>Load Ipoh pilot candidates (7 rows)</button>
           <button type="button" className="btn-subtle" onClick={() => download('poi_collection_template.csv', '\uFEFF' + toCsv(TEMPLATE_HEADERS, []))}>Download blank CSV template</button>
         </div>
         <div className="form-group"><label className="form-label" htmlFor="imp-file">Choose a CSV or JSON file</label>

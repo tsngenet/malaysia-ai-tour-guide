@@ -1,0 +1,11 @@
+# Smart tour pilot — checkpoint 1
+Date: 2026-11-28 (Malaysia time)
+Branch: feature/smart-tour-ipoh, based on 5c0f3a7.
+
+- Pilot route follows the final driving screenshot dated 24 November 2026: Kellie's Castle, Tasik Cermin 1, CJ12 People's Park Chang Jiang White Coffee, Concubine Lane, Mural Art's Lane, Ah Meng Confection, Ipoh Railway Station, Ipoh Town Hall, Perak Cave Temple.
+- Historical leg times: 26, 17, 5, 7, 5, 7, 6, 17 minutes (sum 90; Maps overview 89 minutes due to displayed rounding). Visit durations are proposals, not actual observations. Hotel transfers excluded. 10:30 local start, sample finish 16:15. Closing 16:30 for Perak Cave Temple is screenshot-derived and must be reconfirmed.
+- Alternate Han Chin Pet Soo and Sam Poh Tong were not silently inserted into the final route. Seven POI candidates are staged in a separate review-only CSV; no coordinates or claims fabricated and no live records approved.
+- Manual leg estimates tied to predecessor ID; changed routes flag missing estimates, including lower-confidence bridge calculations. Google Maps URLs split into at most three intermediate waypoints per segment; no API key required.
+- Fixed local public lookup of drafts. Private local draft listing is filtered by authenticated UID, and published cache uses allowlisted fields. Browser local storage is not encryption; previously stored legacy records are retained and not exposed in the passenger UI.
+- Existing route, integration and unit tests plus focused smart-tour tests and local mobile Playwright test. No production deployment, no new cloud schema, no data writes to live Firebase.
+- Remaining: driver recorder, passenger poster, itinerary-aware assistant, emulator/publication and isolated preview verification.

@@ -3394,3 +3394,9 @@ h1, h2, h3, h4, p {
   font-weight: 600;
   letter-spacing: 0.03em;
 }
+
+/* Smart route pilot */
+.pilot-notice { padding: 8px 10px; margin: 6px 0; border: 1px solid currentColor; border-radius: 8px; font-size: 12px; opacity: .9; }
+.route-link-row {display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px;}
+.route-segment-link {font-size:12px; padding:6px 10px; border:1px solid currentColor; border-radius:8px; text-decoration:none;}
+.smart-leg-controls .form-input {max-width:100%; min-width:0; box-sizing:border-box;}

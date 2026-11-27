@@ -7,6 +7,106 @@
 
 export const ROUTE_TEMPLATES = [
   {
+  "templateId": "tpl-ipoh-driver-pilot",
+  "title": {
+    "en": "Ipoh Hidden Gems - Driver Pilot",
+    "zh": "怡保秘境一日游"
+  },
+  "destination": "Ipoh",
+  "estimatedDurationHours": 10,
+  "totalDays": 1,
+  "defaultStartTime": "10:30",
+  "description": "Local route based on driver-provided Google Maps screenshots dated 24 Nov 2026. Driving times are historical estimates, visit durations are adjustable samples, and closing times must be reconfirmed. Hotel transfers are not included.",
+  "stops": [
+    {
+      "stopId": "ipoh-pilot-1",
+      "attractionId": "kellies-castle",
+      "durationMinutes": 40
+    },
+    {
+      "stopId": "ipoh-pilot-2",
+      "isCustom": true,
+      "title": {
+        "en": "Tasik Cermin 1, Ipoh",
+        "zh": "镜湖"
+      },
+      "durationMinutes": 45,
+      "manualTravelMinutes": 26,
+      "manualTravelFromStopId": "ipoh-pilot-1"
+    },
+    {
+      "stopId": "ipoh-pilot-3",
+      "isCustom": true,
+      "title": {
+        "en": "CJ12 - People's Park Chang Jiang White Coffee",
+        "zh": "长江白咖啡"
+      },
+      "durationMinutes": 45,
+      "manualTravelMinutes": 17,
+      "manualTravelFromStopId": "ipoh-pilot-2"
+    },
+    {
+      "stopId": "ipoh-pilot-4",
+      "attractionId": "concubine-lane",
+      "durationMinutes": 35,
+      "manualTravelMinutes": 5,
+      "manualTravelFromStopId": "ipoh-pilot-3"
+    },
+    {
+      "stopId": "ipoh-pilot-5",
+      "isCustom": true,
+      "title": {
+        "en": "Mural Art's Lane",
+        "zh": "壁画街"
+      },
+      "durationMinutes": 20,
+      "manualTravelMinutes": 7,
+      "manualTravelFromStopId": "ipoh-pilot-4"
+    },
+    {
+      "stopId": "ipoh-pilot-6",
+      "isCustom": true,
+      "title": {
+        "en": "Ah Meng Confection",
+        "zh": "阿明土产店"
+      },
+      "durationMinutes": 15,
+      "manualTravelMinutes": 5,
+      "manualTravelFromStopId": "ipoh-pilot-5"
+    },
+    {
+      "stopId": "ipoh-pilot-7",
+      "isCustom": true,
+      "title": {
+        "en": "Ipoh Railway Station",
+        "zh": "怡保火车站"
+      },
+      "durationMinutes": 15,
+      "manualTravelMinutes": 7,
+      "manualTravelFromStopId": "ipoh-pilot-6"
+    },
+    {
+      "stopId": "ipoh-pilot-8",
+      "isCustom": true,
+      "title": {
+        "en": "Ipoh Town Hall",
+        "zh": "怡保市政厅"
+      },
+      "durationMinutes": 10,
+      "manualTravelMinutes": 6,
+      "manualTravelFromStopId": "ipoh-pilot-7"
+    },
+    {
+      "stopId": "ipoh-pilot-9",
+      "attractionId": "perak-tong",
+      "durationMinutes": 30,
+      "manualTravelMinutes": 17,
+      "manualTravelFromStopId": "ipoh-pilot-8",
+      "closingTime": "16:30"
+    }
+  ]
+},
+  {
     templateId: 'tpl-kl-1day',
     title: {
       en: 'Kuala Lumpur 1-Day Iconic Highlights',

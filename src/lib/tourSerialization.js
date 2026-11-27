@@ -27,7 +27,8 @@ export function serializeTourStops(stops = []) {
     'manualTravelMinutes', 'triggerRadiusMeters', 'day', 'customNarration',
     'heroVisual', 'stopIndex', 'travelMinutesFromPrev', 'isTravelEstimated',
     'arrivalMinutes', 'arrivalTime', 'visitDurationMinutes',
-    'departureMinutes', 'departureTime', 'notes', 'poiRef'
+    'departureMinutes', 'departureTime', 'notes', 'poiRef',
+    'manualTravelFromStopId', 'closingTime', 'isTravelUnknown', 'isTimingTentative'
   ];
   return stops.map((s, index) => {
     const result = {
@@ -38,5 +39,13 @@ export function serializeTourStops(stops = []) {
       if (s[field] !== undefined && s[field] !== null) result[field] = s[field];
     }
     return result;
+  });
+}
+
+/** Private planning metadata must not appear in passenger snapshots. */
+export function serializePublishedTourStops(stops = []) {
+  return serializeTourStops(stops).map(({notes, manualTravelFromStopId, closingTime, ...publicStop}, index, all) => {
+    if (manualTravelFromStopId && (manualTravelFromStopId !== all[index-1]?.stopId || (publicStop.day || 1) !== (all[index-1]?.day || 1))) delete publicStop.manualTravelMinutes;
+    return publicStop;
   });
 }

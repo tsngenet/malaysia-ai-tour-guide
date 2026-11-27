@@ -121,6 +121,9 @@ export function calculateSchedule({
 
   const scheduledStops = [];
   let prevCoords = null;
+  let prevStopId = null;
+  let previousHasCoords = false;
+  let timingTentative = false;
 
   for (let i = 0; i < stops.length; i++) {
     const stop = stops[i];
@@ -131,6 +134,9 @@ export function calculateSchedule({
       const dayStart = dayRestartTimes[currentDay] || '09:00';
       currentMinutes = timeStringToMinutes(dayStart);
       prevCoords = null; // Reset previous coords across day boundaries
+      prevStopId = null;
+      previousHasCoords = false;
+      timingTentative = false;
     }
 
     // Resolve attraction details for durations and coordinates
@@ -141,15 +147,23 @@ export function calculateSchedule({
     let travelMins = 0;
     let travelEstimated = false;
 
-    if (stop.manualTravelMinutes !== undefined && stop.manualTravelMinutes !== null) {
-      travelMins = Number(stop.manualTravelMinutes) || 0;
+    let travelUnknown = false;
+    const manual = Number(stop.manualTravelMinutes);
+    if (stop.manualTravelMinutes !== undefined && stop.manualTravelMinutes !== null &&
+        Number.isFinite(manual) && manual >= 0 &&
+        (!stop.manualTravelFromStopId || stop.manualTravelFromStopId === prevStopId)) {
+      travelMins = manual;
     } else if (prevCoords && coords) {
       const est = estimateTravelMinutes(prevCoords, coords);
       if (est !== null) {
         travelMins = est;
         travelEstimated = true;
-      }
+        if (!previousHasCoords) travelUnknown = true; // only a lower-confidence bridge from the last known point
+      } else if (prevStopId) travelUnknown = true;
+    } else if (prevStopId) {
+      travelUnknown = true;
     }
+    timingTentative ||= travelUnknown;
 
     currentMinutes += travelMins;
     totalTravelMinutes += travelMins;
@@ -159,7 +173,8 @@ export function calculateSchedule({
     // Determine stop visit duration
     let visitMins = defaultStopDuration;
     if (stop.durationMinutes !== undefined && stop.durationMinutes !== null) {
-      visitMins = Number(stop.durationMinutes);
+      const duration = Number(stop.durationMinutes);
+      visitMins = Number.isFinite(duration) && duration >= 0 ? duration : defaultStopDuration;
     } else if (attraction?.suggestedDurationMinutes) {
       visitMins = attraction.suggestedDurationMinutes;
     } else if (stop.type === 'meal_break') {
@@ -178,6 +193,8 @@ export function calculateSchedule({
       day: currentDay,
       travelMinutesFromPrev: travelMins,
       isTravelEstimated: travelEstimated,
+      isTravelUnknown: travelUnknown,
+      isTimingTentative: timingTentative,
       arrivalMinutes: currentMinutes,
       arrivalTime: arrivalTimeStr,
       visitDurationMinutes: visitMins,
@@ -186,9 +203,9 @@ export function calculateSchedule({
     });
 
     currentMinutes = departureMinutes;
-    if (coords) {
-      prevCoords = coords;
-    }
+    previousHasCoords = !!coords;
+    if (coords) prevCoords = coords;
+    prevStopId = stop.stopId || String(i);
   }
 
   const finalStop = scheduledStops[scheduledStops.length - 1];
@@ -354,6 +371,13 @@ export function getScheduleWarnings({ schedule, agreedLimitHours = 10 }) {
   }
 
   const warnings = [];
+  for (const s of stops) {
+    const name = s.title?.en || ATTRACTIONS[s.attractionId]?.name?.en || 'Stop';
+    if (s.isTravelUnknown) warnings.push({type:'unknown_travel',level:'warning',message:name + ': driving time unknown. Enter a leg estimate; later ETAs are tentative.'});
+    if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.closingTime || '') && s.departureMinutes > timeStringToMinutes(s.closingTime)) {
+      warnings.push({type:'closing_time',level:'warning',message:name + ': planned departure is after the entered closing time (' + s.closingTime + '). Reconfirm hours and adjust route.'});
+    }
+  }
   if (isOvernightRequired) {
     warnings.push({
       type: 'overnight',

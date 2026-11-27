@@ -1,13 +1,14 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { ATTRACTIONS, getAllAttractions } from '../data/attractions.js';
 import { DESTINATIONS, ATTRACTION_CATEGORIES } from '../data/attractionSchema.js';
 import { ROUTE_TEMPLATES, getRouteTemplateById } from '../data/routeTemplates.js';
-import { TOURS, DEFAULT_TOUR_ID, getToursStore, saveTourToStore } from '../data/tours.js';
+import { TOURS, DEFAULT_TOUR_ID, getTourById, saveTourToStore, listDriverDrafts } from '../data/tours.js';
 import { SUPPORTED_LANGUAGES } from '../lib/i18n.js';
 import { PoiStopPicker } from './PoiStopPicker.jsx';
 import { getPicks, clearPicks } from '../data/itineraryPicks.js';
 import { parseOptionalCoordinates } from '../lib/tourSerialization.js';
+import { navigationLink, routeLinks } from '../lib/mapsLinks.js';
 import {
   calculateSchedule,
   generateTourCode,
@@ -15,7 +16,6 @@ import {
   getScheduleWarnings
 } from '../lib/scheduleEngine.js';
 import {
-  getDriverSession,
   onDriverAuthStateChanged,
   loginDriver,
   registerDriver,
@@ -28,10 +28,7 @@ import {
 export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onOpenMap }) {
   const [poiPicks, setPoiPicks] = useState(() => getPicks());
   // Load initial tour draft
-  const [activeTour, setActiveTour] = useState(() => {
-    const store = getToursStore();
-    return store[DEFAULT_TOUR_ID] || TOURS[DEFAULT_TOUR_ID];
-  });
+  const [activeTour, setActiveTour] = useState(() => TOURS[DEFAULT_TOUR_ID]);
 
   const [stops, setStops] = useState(() => {
     return (activeTour.stops || []).map((s, i) => ({
@@ -77,7 +74,9 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   const [agreedLimitHours, setAgreedLimitHours] = useState(10);
 
   // Driver Authentication State (Phase 1C: Genuine Firebase Auth)
-  const [driverSession, setDriverSession] = useState(() => getDriverSession());
+  const [driverSession, setDriverSession] = useState(null);
+  const [savedDrafts, setSavedDrafts] = useState([]);
+  const verifiedUid = useRef(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -89,7 +88,10 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
   useEffect(() => {
     const unsub = onDriverAuthStateChanged((session) => {
+      if(verifiedUid.current && verifiedUid.current !== session?.uid) resetWorkspace();
+      verifiedUid.current = session?.uid || null;
       setDriverSession(session);
+      setSavedDrafts(session ? listDriverDrafts(session.uid) : []);
     });
     return () => unsub();
   }, []);
@@ -143,9 +145,23 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
     }
   }
 
+  function resetWorkspace() {
+    setActiveTour(TOURS[DEFAULT_TOUR_ID]);
+    setTitleEn(TOURS[DEFAULT_TOUR_ID].title?.en || '');
+    setStartTime(TOURS[DEFAULT_TOUR_ID].startTime || '08:30');
+    setStops((TOURS[DEFAULT_TOUR_ID].stops||[]).map(s=>({...s,day:s.day||1})));
+    setPublishedSnapshot(null);
+    setShowQrModal(false);
+    setQrDataUrl('');
+    setSelectedLanguages(TOURS[DEFAULT_TOUR_ID].availableLanguages || ['en','zh','ms']);
+    setSaveMessage('');
+  }
   async function handleDriverLogout() {
     await logoutDriver();
+    verifiedUid.current = null;
     setDriverSession(null);
+    setSavedDrafts([]);
+    resetWorkspace();
     setSaveMessage('Driver signed out');
     setTimeout(() => setSaveMessage(''), 3000);
   }
@@ -256,6 +272,24 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       durationMinutes: Math.max(5, Number(newMins) || 5)
     };
     setStops(updated);
+  }
+
+  function updateTravel(index, value) {
+    setStops(prev => prev.map((s,i) => {
+      if (i !== index) return s;
+      const updated = {...s};
+      if (value === '') {
+        delete updated.manualTravelMinutes;
+        delete updated.manualTravelFromStopId;
+      } else {
+        updated.manualTravelMinutes = Math.max(0, Math.min(1440, Number(value) || 0));
+        updated.manualTravelFromStopId = prev[i-1]?.stopId || null;
+      }
+      return updated;
+    }));
+  }
+  function updateClosing(index, value) {
+    setStops(prev => prev.map((s,i) => i === index ? {...s, closingTime:value} : s));
   }
 
   function updateStopRadius(index, newRadius) {
@@ -399,6 +433,17 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
     setTimeout(() => setSaveMessage(''), 3000);
   }
 
+  function loadSavedDraft(id) {
+    const draft=savedDrafts.find(t=>t.tourId===id && t.driverUid===driverSession?.uid);
+    if(!draft) return;
+    setActiveTour(draft);
+    setTitleEn(draft.title?.en || '');
+    setStartTime(draft.startTime || '08:30');
+    setStops(draft.stops||[]);
+    setSelectedLanguages(draft.availableLanguages||['en','zh','ms']);
+    setPublishedSnapshot(null);
+    setSaveMessage('Loaded private draft.');
+  }
   // Save as Draft (Enforces Driver Auth & Cloud Sync)
   async function handleSaveDraft() {
     if (!driverSession) {
@@ -409,7 +454,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
     // Each driver's saved draft must have its own ID. Never reuse the shared sample tour
     // or overwrite the immutable published record when editing a completed itinerary.
-    const needsNewDraft = !activeTour.tourId || activeTour.tourId === DEFAULT_TOUR_ID || activeTour.publicationStatus === 'published';
+    const needsNewDraft = !activeTour.tourId || activeTour.tourId === DEFAULT_TOUR_ID || activeTour.publicationStatus === 'published' || !!getTourById(activeTour.tourId, false);
     const freshCode = needsNewDraft ? generateTourCode() : (activeTour.code || generateTourCode());
     const draft = {
       ...activeTour,
@@ -426,7 +471,8 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       lastUpdated: new Date().toISOString()
     };
     setActiveTour(draft);
-    saveTourToStore(draft);
+    const localSaved = saveTourToStore(draft);
+    setSavedDrafts(listDriverDrafts(driverSession.uid));
 
     setSaveMessage('Saving…');
     try {
@@ -438,7 +484,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       setSaveMessage('✓ Draft itinerary saved to secure cloud repository!');
     } catch (err) {
       console.warn('Draft sync warning:', err);
-      setSaveMessage('⚠️ NOT confirmed saved to the cloud: draft is kept on this device only (it may sync later if the connection returns). Check your connection and press Save Draft again.');
+      setSaveMessage(localSaved ? 'NOT confirmed saved to the cloud: draft kept on this device. Retry when connected.' : 'NOT confirmed saved to the cloud; local save also failed. Keep this screen open and retry.');
     }
     setTimeout(() => setSaveMessage(''), 9000);
   }
@@ -453,7 +499,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
     // Firestore snapshots are immutable: publishing edits to an already published tour
     // must generate a new tour ID and passenger code rather than silently fail to update.
-    const requiresNewIdentity = !activeTour.tourId || activeTour.tourId === DEFAULT_TOUR_ID || activeTour.publicationStatus === 'published';
+    const requiresNewIdentity = !activeTour.tourId || activeTour.tourId === DEFAULT_TOUR_ID || activeTour.publicationStatus === 'published' || !!getTourById(activeTour.tourId, false);
     const newCode = requiresNewIdentity || !activeTour.code || activeTour.code === 'MYTG-8812'
       ? generateTourCode() : activeTour.code;
     const newTourId = requiresNewIdentity ? `custom-tour-${newCode.toLowerCase()}` : activeTour.tourId;
@@ -591,6 +637,13 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
         </div>
       )}
 
+      {driverSession && savedDrafts.length>0 && <div className="operator-section-card">
+        <label className="form-label" htmlFor="saved-private-draft">My saved drafts (this device)</label>
+        <select className="form-input" id="saved-private-draft" value="" onChange={e=>loadSavedDraft(e.target.value)}>
+          <option value="">Choose a saved draft...</option>
+          {savedDrafts.map(t=><option key={t.tourId} value={t.tourId}>{t.title?.en || 'Tour'} - {t.code || t.tourId}</option>)}
+        </select>
+      </div>}
       {/* Template Quick Loader & Metadata */}
       <div className="operator-section-card">
         <div className="builder-top-grid">
@@ -704,6 +757,11 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
             {/* Duration Status & Warning Suite */}
             <div className="schedule-duration-banner">
+              {activeTour.tourId?.startsWith('tpl-ipoh-driver-pilot') && <p className="pilot-notice">Ipoh driver pilot: local route only, no hotel transfers. Driving times are from your 24 Nov 2026 screenshot; visit times are editable samples. Confirm destinations and opening hours.</p>}
+              {schedule.scheduledStops.some(s=>s.isTimingTentative) && <p role="status" className="pilot-notice">Some driving legs are unknown. The finish time is tentative, not a confirmed ETA.</p>}
+              {routeLinks(stops,activeTour.destination).length>0 && <div className="route-link-row" aria-label="Route segments">
+                {routeLinks(stops,activeTour.destination).map((r,i)=><a key={i} className="route-segment-link" href={r.url} target="_blank" rel="noopener noreferrer">Maps: stops {r.fromIndex+1}-{r.toIndex+1}</a>)}
+              </div>}
               <div className="schedule-banner-top">
                 <div className={`duration-status-badge status-${warnings.severity}`}>
                   {warnings.severity === 'ok' && '🟢'}
@@ -868,6 +926,17 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
                           </div>
                         )}
 
+                        <div className="smart-leg-controls" style={{display:'flex',flexWrap:'wrap',gap:'8px',margin:'8px 0'}}>
+                          {idx > 0 && <label style={{fontSize:'12px'}}>Drive min (blank = estimate)
+                            <input aria-label={'Drive minutes to '+stopName} type="number" className="form-input" min={0} max={1440} step={1} style={{width:'100px',display:'block'}} value={stop.manualTravelFromStopId && stop.manualTravelFromStopId !== stops[idx-1]?.stopId ? '' : (stop.manualTravelMinutes ?? '')} onChange={e=>updateTravel(idx,e.target.value)} />
+                          </label>}
+                          <label style={{fontSize:'12px'}}>Closing time (verify)
+                            <input aria-label={'Closing time for '+stopName} type="time" className="form-input" style={{display:'block'}} value={stop.closingTime || ''} onChange={e=>updateClosing(idx,e.target.value)} />
+                          </label>
+                          <a href={navigationLink(stop,activeTour.destination) || '#'} target="_blank" rel="noopener noreferrer" style={{alignSelf:'center'}}>Navigate</a>
+                        </div>
+                        {stop.isTravelUnknown && <small>Driving time unknown</small>}
+                        {stop.isTimingTentative && <small> ETA tentative</small>}
                         {/* Editable Controls */}
                         <div className="stop-controls-row">
                           <div className="control-inline">

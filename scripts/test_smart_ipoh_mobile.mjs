@@ -1,0 +1,32 @@
+import {createServer} from 'vite';
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+process.env.VITE_USE_FIREBASE_EMULATOR='true';
+const server=await createServer({mode:'staging',server:{host:'127.0.0.1',port:4179,strictPort:true}});
+await server.listen();
+let browser;
+try {
+  browser=await chromium.launch({channel:'chrome',headless:true});
+  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:4179/#/operator',{waitUntil:'domcontentloaded'});
+  await page.locator('.select-template').selectOption('tpl-ipoh-driver-pilot',{timeout:30000});
+  assert.equal(await page.locator('.workspace-stop-card').count(),9);
+  assert.equal(await page.locator('.route-segment-link').count(),2);
+  assert.match(await page.locator('.schedule-duration-banner').innerText(),/16:15/);
+  assert.equal(await page.getByLabel('Drive minutes to Tasik Cermin 1, Ipoh',{exact:true}).inputValue(),'26');
+  await page.getByLabel('Drive minutes to Tasik Cermin 1, Ipoh',{exact:true}).fill('56');
+  assert.match(await page.locator('.schedule-alerts-list').innerText(),/after the entered closing time/);
+  await page.getByLabel('Drive minutes to Tasik Cermin 1, Ipoh',{exact:true}).fill('26');
+  assert.ok(!(await page.locator('.schedule-duration-banner').innerText()).includes('after the entered closing time'));
+  await page.locator('.workspace-stop-card').nth(1).getByTitle('Move down').click();
+  assert.match(await page.locator('.schedule-duration-banner').innerText(),/tentative/);
+  assert.equal(await page.locator('.workspace-stop-card').nth(2).locator('input[aria-label^="Drive minutes"]').inputValue(),'');
+  const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+  assert.ok(widths.scroll<=widths.client+2, JSON.stringify(widths));
+  assert.deepEqual(errors,[]);
+  fs.mkdirSync('audit_screenshots',{recursive:true});
+  await page.screenshot({path:'audit_screenshots/smart-ipoh-mobile.png'});
+  console.log('PASS: mobile nine-stop route, editable leg, closing warning, reorder invalidation, no page errors, no horizontal overflow');
+} finally {await browser?.close(); await server.close();}

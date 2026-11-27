@@ -37,7 +37,7 @@ import {
   connectStorageEmulator
 } from 'firebase/storage';
 import { INITIAL_TOURS, DEFAULT_TOUR_ID } from '../data/tours.js';
-import { serializeTourStops } from './tourSerialization.js';
+import { serializeTourStops, serializePublishedTourStops } from './tourSerialization.js';
 
 // Host environment checks
 const isLocalhost = typeof window !== 'undefined' &&
@@ -357,7 +357,7 @@ export async function publishTourSnapshot(snapshot) {
     publishedAt: Timestamp.now(),
     title: typeof snapshot.title === 'string' ? { en: snapshot.title } : (snapshot.title || { en: 'Malaysia Tour' }),
     publicationStatus: 'published',
-    stops: serializeTourStops(snapshot.stops || []),
+    stops: serializePublishedTourStops(snapshot.stops || []),
     ...(snapshot.agencyId ? { agencyId: snapshot.agencyId } : {}),
     ...(snapshot.availableLanguages ? { availableLanguages: snapshot.availableLanguages } : {}),
     ...(snapshot.passengerLink ? { passengerLink: snapshot.passengerLink } : {}),

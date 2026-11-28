@@ -23,6 +23,7 @@ const OperatorReviewView = lazy(() =>
 const PoiMapView = lazy(() =>
   import('./components/PoiMapView.jsx').then((m) => ({ default: m.PoiMapView }))
 );
+const DriverWorkspace = lazy(() => import('./components/DriverWorkspace.jsx').then(m=>({default:m.DriverWorkspace})));
 const PoiCollectView = lazy(() =>
   import('./components/PoiCollectView.jsx').then((m) => ({ default: m.PoiCollectView }))
 );
@@ -39,7 +40,8 @@ export const SCREENS = {
   OPERATOR_BUILDER: 'OPERATOR_BUILDER',
   OPERATOR_REVIEW: 'OPERATOR_REVIEW',
   POI_MAP: 'POI_MAP',
-  POI_COLLECT: 'POI_COLLECT'
+  POI_COLLECT: 'POI_COLLECT',
+  DRIVER_WORKSPACE: 'DRIVER_WORKSPACE'
 };
 
 function parseRouteFromUrl() {
@@ -49,6 +51,7 @@ function parseRouteFromUrl() {
   const tourParam = searchParams.get('tour') || searchParams.get('code');
 
   const rawRoute = hash || pathname;
+  if (rawRoute === 'driver') return { screen: SCREENS.DRIVER_WORKSPACE };
 
   if (rawRoute === 'operator' || rawRoute.startsWith('operator/')) {
     return { screen: SCREENS.OPERATOR_BUILDER };
@@ -186,6 +189,8 @@ function App() {
       window.history.pushState(null, '', `/#/place/${pId}`);
     } else if (newScreen === SCREENS.OPERATOR_BUILDER) {
       window.history.pushState(null, '', `/#/operator`);
+    } else if (newScreen === SCREENS.DRIVER_WORKSPACE) {
+      window.history.pushState(null, '', '/#/driver');
     } else if (newScreen === SCREENS.POI_MAP) {
       window.history.pushState(null, '', '/#/map');
     } else if (newScreen === SCREENS.POI_COLLECT) {
@@ -380,6 +385,7 @@ function App() {
           onStartTourWithCode={(tourId) => navigateTo(SCREENS.WELCOME, { tourId })}
           onExploreDefaultTour={() => navigateTo(SCREENS.WELCOME, { tourId: DEFAULT_TOUR_ID })}
           onOpenOperator={() => navigateTo(SCREENS.OPERATOR_BUILDER)}
+          onOpenDriver={() => navigateTo(SCREENS.DRIVER_WORKSPACE)}
         />
       )}
 
@@ -456,10 +462,12 @@ function App() {
 
       {/* 7. Operator / POI screens (lazy-loaded with the Firebase SDK) */}
       <Suspense fallback={<div className="screen-loading" role="status">Loading…</div>}>
+        {screen === SCREENS.DRIVER_WORKSPACE && <DriverWorkspace onBack={()=>navigateTo(SCREENS.LANDING)} onTours={()=>navigateTo(SCREENS.OPERATOR_BUILDER)} onCatalogue={()=>navigateTo(SCREENS.POI_COLLECT)}/>}
         {screen === SCREENS.OPERATOR_BUILDER && (
           <OperatorTourBuilder
             onClose={() => navigateTo(SCREENS.LANDING)}
             onSwitchToReview={() => navigateTo(SCREENS.OPERATOR_REVIEW)}
+            onOpenDriver={() => navigateTo(SCREENS.DRIVER_WORKSPACE)}
             onOpenMap={() => navigateTo(SCREENS.POI_MAP)}
             onOpenTour={(tourId) => navigateTo(SCREENS.WELCOME, { tourId })}
           />

@@ -3,7 +3,7 @@ import { DEFAULT_TOUR_ID, getTourById, fetchTourByIdOrCodeAsync } from '../data/
 import { BrandLogo } from './common/BrandLogo.jsx';
 import { IconArrowRight, IconMapPin, IconListen, IconAsk, IconShare } from './common/Icons.jsx';
 
-export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenOperator }) {
+export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenOperator, onOpenDriver }) {
   const [showCodeInput, setShowCodeInput] = useState(false);
   const [inputCode, setInputCode] = useState('');
   const [error, setError] = useState('');
@@ -163,6 +163,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       <footer className="landing-footer-block">
         <p className="footer-motto">Every journey adds to the knowledge.</p>
         <div className="footer-links-row">
+          <button type="button" className="btn-footer-link" onClick={onOpenDriver}>Driver workspace · My map</button>
           <button type="button" className="btn-footer-link" onClick={onOpenOperator}>
             ⚙️ Operator Suite & Review Queue
           </button>

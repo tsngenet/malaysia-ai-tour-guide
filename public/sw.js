@@ -14,7 +14,7 @@ self.addEventListener('activate',event=>{
   })());
 });
 function appNavigation(path){
-  return path==='/'||path==='/index.html'||/^\/(operator|map|poi|review|place|live|tour|t)(\/.*)?$/.test(path);
+  return path==='/'||path==='/index.html'||/^\/(driver|operator|map|poi|review|place|live|tour|t)(\/.*)?$/.test(path);
 }
 self.addEventListener('fetch',event=>{
   const request=event.request,url=new URL(request.url);

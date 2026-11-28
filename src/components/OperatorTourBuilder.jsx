@@ -28,7 +28,7 @@ import {
   publishTourSnapshot
 } from '../lib/firebase.js';
 
-export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onOpenMap }) {
+export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onOpenMap, onOpenDriver }) {
   const [poiPicks, setPoiPicks] = useState(() => getPicks());
   // Load initial tour draft
   const [activeTour, setActiveTour] = useState(() => TOURS[DEFAULT_TOUR_ID]);
@@ -81,6 +81,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   const [savedDrafts, setSavedDrafts] = useState([]);
   const [showRecorder,setShowRecorder]=useState(false);
   const [poster,setPoster]=useState(null);
+  const [collectorDraft,setCollectorDraft]=useState(null);
   const verifiedUid = useRef(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
@@ -97,6 +98,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       verifiedUid.current = session?.uid || null;
       setDriverSession(session);
       setSavedDrafts(session ? listDriverDrafts(session.uid) : []);
+      try { const x=JSON.parse(sessionStorage.getItem('mytguide_collector_handoff_v1')||'null');setCollectorDraft(x&&session&&x.uid===session.uid?x.draft:null); } catch {setCollectorDraft(null);}
     });
     return () => unsub();
   }, []);
@@ -151,6 +153,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   }
 
   function resetWorkspace() {
+    setCollectorDraft(null);
     setShowRecorder(false);
     setPoster(null);
     setActiveTour(TOURS[DEFAULT_TOUR_ID]);
@@ -593,6 +596,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
           <p>Drag & drop vetted attractions, insert breaks, calculate live schedules, and publish passenger tour codes.</p>
         </div>
         <div className="operator-header-actions">
+          <button type="button" className="btn-secondary" onClick={onOpenDriver}>My map & places</button>
           <button type="button" className="btn-primary" onClick={openRecorder}>My Tour Recorder</button>
           <button type="button" className="btn-secondary" onClick={()=>setPoster({tour:{...activeTour,title:{...activeTour.title,en:titleEn},startTime,stops},confirmed:false})}>Preview Poster</button>
           <button type="button" className="btn-secondary" onClick={onSwitchToReview}>
@@ -660,6 +664,11 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
           {savedDrafts.map(t=><option key={t.tourId} value={t.tourId}>{t.title?.en || 'Tour'} - {t.code || t.tourId}</option>)}
         </select>
       </div>}
+      {driverSession&&collectorDraft&&<div className="operator-section-card"><h3>Recorded journey ready to import</h3><p>{collectorDraft.stops.length} confirmed visits. Loading replaces this unsaved planner view, not saved drafts. Review names, coordinates and schedule before publishing.</p><button type="button" className="btn-primary" onClick={()=>{
+        const id='custom-tour-'+(globalThis.crypto?.randomUUID?.()||Date.now());
+        setActiveTour({...collectorDraft,tourId:id,code:generateTourCode(),publicationStatus:'draft',driverUid:driverSession.uid,availableLanguages:['en','zh']});
+        setTitleEn(collectorDraft.title.en);setStartTime(collectorDraft.startTime);setStops(collectorDraft.stops);setSelectedLanguages(['en','zh']);setPublishedSnapshot(null);setShowQrModal(false);setCollectorDraft(null);sessionStorage.removeItem('mytguide_collector_handoff_v1');setSaveMessage('Recorded journey loaded. Review before saving or publishing.');
+      }}>Load recorded journey</button><button className="btn-subtle" onClick={()=>{setCollectorDraft(null);sessionStorage.removeItem('mytguide_collector_handoff_v1')}}>Dismiss</button></div>}
       {/* Template Quick Loader & Metadata */}
       <div className="operator-section-card">
         <div className="builder-top-grid">

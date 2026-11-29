@@ -1,38 +1,94 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import boundaries from '../data/geo/peninsula-states.json';
-import {
-  REGIONS, MAP_WIDTH, MAP_HEIGHT, project, clusterPins, regionById
-} from '../poi/geo.js';
-import { countsByState, isStaff, pinKind, visiblePois } from '../poi/access.js';
+import { REGIONS, regionById } from '../poi/geo.js';
+import { countsByState, isStaff, pinKind, visiblePois, ROLES } from '../poi/access.js';
 import { displayName } from '../poi/schema.js';
 import { usePoiRuntime, setRole, DEMO_ROLES_ENABLED } from '../poi/runtime.js';
-import { ROLES } from '../poi/access.js';
 import { PoiCard, STATUS_META } from './PoiCard.jsx';
+import { MapControls, computePolylineDistanceMeters } from './common/MapControls.jsx';
 
-const ringsOf = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
-const pathFor = (g) => ringsOf(g).map((poly) => poly.map((ring) =>
-  ring.map(([lng, lat], i) => { const p = project(lat, lng); return `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`; }).join('') + 'Z').join('')).join('');
-const bboxOf = (g) => {
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  ringsOf(g).forEach((poly) => poly[0].forEach(([lng, lat]) => { const p = project(lat, lng); x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }));
-  return { x0, y0, x1, y1 };
+const PENINSULA_BOUNDS = L.latLngBounds([1.2, 99.6], [6.8, 104.6]);
+
+const COPY = {
+  en: {
+    badge: 'MASTER MAP',
+    title: 'Peninsular Malaysia Places',
+    subtitle: 'Pins use verified coordinates only. Georeferenced offline map.',
+    publicHint: 'Public view – sign in as a driver in the itinerary builder for more',
+    signedIn: (r) => `Signed in (${r})`,
+    collect: '📋 Collect / review',
+    itinerary: '🚐 Itinerary',
+    close: '✕ Close',
+    streetToggle: 'Street map',
+    searchPlaceholder: 'Search name, tag, city…',
+    allStates: 'All states',
+    allCities: 'All cities',
+    allCategories: 'All categories',
+    allStatuses: 'All statuses',
+    showAllStates: 'Show all states',
+    findState: 'Find a state',
+    typeState: 'Type a state name',
+    placesCount: (n) => `Places (${n})`,
+    noApproved: 'No approved places are published yet.',
+    noPlacesStaff: 'No places yet. Open “Collect / review” to import the starter collection.',
+    noMatches: 'No places match these filters.',
+    approvedKey: 'Approved place',
+    dashedRing: '⬚ dashed ring = coordinates not verified',
+    fitPlaces: 'Fit places',
+    ruler: 'Ruler',
+    endRuler: 'End ruler',
+    rulerHint: 'Tap points · Straight-line total:',
+    undo: 'Undo',
+    north: 'North up',
+    zoom: 'Zoom',
+    presets: { country: 'Country', district: 'District', city: 'City', walking: 'Walking', pin: 'Pin detail' },
+    offlineNotice: 'Offline vector map — no street tiles loaded.'
+  },
+  zh: {
+    badge: '全马地图',
+    title: '马来西亚半岛景点地图',
+    subtitle: '仅显示已验证坐标的地点。支持离线地理矢量地图。',
+    publicHint: '游客视图 — 登录司机工作台可管理与采集地点',
+    signedIn: (r) => `已登录 (${r})`,
+    collect: '📋 采集 / 审核',
+    itinerary: '🚐 行程编排',
+    close: '✕ 关闭',
+    streetToggle: '街道底图',
+    searchPlaceholder: '搜索地点、标签、城市…',
+    allStates: '全部州属',
+    allCities: '全部城市',
+    allCategories: '全部分类',
+    allStatuses: '全部状态',
+    showAllStates: '显示全部州属',
+    findState: '查找州属',
+    typeState: '输入州属名称',
+    placesCount: (n) => `地点列表 (${n})`,
+    noApproved: '目前尚未发布已审核的地点。',
+    noPlacesStaff: '暂无地点，请打开“采集 / 审核”导入初始数据。',
+    noMatches: '没有符合筛选条件的地点。',
+    approvedKey: '已审核地点',
+    dashedRing: '⬚ 虚线环 = 坐标尚未验证',
+    fitPlaces: '适配地点',
+    ruler: '测距尺',
+    endRuler: '结束测距',
+    rulerHint: '点击地图测距 · 直线总长:',
+    undo: '撤销',
+    north: '正北朝上',
+    zoom: '缩放',
+    presets: { country: '全国', district: '县区', city: '城市', walking: '步行', pin: '坐标细节' },
+    offlineNotice: '离线矢量地图 — 未加载第三方街道瓦片。'
+  }
 };
-const FEATURES = boundaries.features.map((f) => ({ id: f.properties.id, d: pathFor(f.geometry), box: bboxOf(f.geometry) }));
-const FULL = { x: 0, y: 0, w: MAP_WIDTH };
 
-// Decorative only: approximate placement, never used for POI positions.
-const DECOR = [
-  { lat: 3.158, lng: 101.712, t: '🏙️' }, { lat: 5.42, lng: 100.33, t: '🍜' }, { lat: 2.19, lng: 102.25, t: '🏰' },
-  { lat: 6.35, lng: 99.8, t: '🦅' }, { lat: 4.6, lng: 101.5, t: '🌿' }, { lat: 3.8, lng: 102.4, t: '🌴' }, { lat: 1.6, lng: 103.6, t: '⛵' }
-];
-
-function StateSummary({ id, counts, staff }) {
+function StateSummary({ id, counts, staff, lang }) {
   const r = regionById(id);
   const c = counts[r.en] || { total: 0, byStatus: staff ? { draft: 0, needs_review: 0, approved: 0, archived: 0 } : null };
   return (
     <div>
       <b>{r.en}</b> <span lang="zh">{r.zh}</span>
-      <div>{c.total} {c.total === 1 ? 'place' : 'places'}</div>
+      <div>{c.total} {lang === 'zh' ? '个地点' : (c.total === 1 ? 'place' : 'places')}</div>
       {c.byStatus && (
         <div className="poi-muted">
           {['approved', 'needs_review', 'draft', 'archived'].map((s) => `${STATUS_META[s].label}: ${c.byStatus[s]}`).join(' · ')}
@@ -46,9 +102,9 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
   const { role, pois, mutate } = usePoiRuntime();
   const staff = isStaff(role);
   const [lang, setLang] = useState('en');
-  const [view, setView] = useState(FULL);
+  const [street, setStreet] = useState(false);
+  const [tileError, setTileError] = useState(false);
   const [selState, setSelState] = useState(null);
-  const [hover, setHover] = useState(null); // {id, x, y}
   const [selPoi, setSelPoi] = useState(null);
   const [q, setQ] = useState('');
   const [stateQ, setStateQ] = useState('');
@@ -56,17 +112,19 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
   const [fCity, setFCity] = useState('');
   const [fStatus, setFStatus] = useState('');
   const [fState, setFState] = useState('');
-  const [pxW, setPxW] = useState(700);
-  const wrap = useRef(null);
-  const drag = useRef(null);
+  const [measuring, setMeasuring] = useState(false);
+  const [points, setPoints] = useState([]);
 
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el) return undefined;
-    const ro = new ResizeObserver(() => setPxW(el.clientWidth || 700));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const mapRoot = useRef(null);
+  const mapRef = useRef(null);
+  const geoLayerRef = useRef(null);
+  const pinsLayerRef = useRef(null);
+  const rulerLayerRef = useRef(null);
+  const tileLayerRef = useRef(null);
+  const stateLayersRef = useRef({});
+  const handlersRef = useRef({});
+
+  const copy = COPY[lang] || COPY.en;
 
   const counts = useMemo(() => countsByState(pois, role), [pois, role]);
   const visible = useMemo(() => visiblePois(pois, role), [pois, role]);
@@ -86,48 +144,173 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
     return true;
   }), [visible, selState, fState, fCat, fCity, fStatus, q]);
 
-  const h = view.w * MAP_HEIGHT / MAP_WIDTH;
-  const k = view.w / pxW; // svg units per screen pixel
-  const pins = useMemo(() => filtered.filter((p) => pinKind(p, role) !== 'none').map((p) => {
-    const pt = project(p.location.lat, p.location.lng);
-    return { id: p.id, x: pt.x, y: pt.y, poi: p, kind: pinKind(p, role) };
-  }), [filtered, role]);
-  const clusters = useMemo(() => clusterPins(pins, 40 * k), [pins, k]);
+  const pinned = useMemo(() => filtered.filter((p) => pinKind(p, role) !== 'none'), [filtered, role]);
   const unpinned = filtered.filter((p) => pinKind(p, role) === 'none');
 
-  function fitBox(b, pad = 40) {
-    const w = Math.max((b.x1 - b.x0) + pad * 2, 60);
-    const hh = Math.max((b.y1 - b.y0) + pad * 2, 60);
-    const vw = Math.min(MAP_WIDTH, Math.max(w, hh * MAP_WIDTH / MAP_HEIGHT));
-    const vh = vw * MAP_HEIGHT / MAP_WIDTH;
-    setView({ x: (b.x0 + b.x1) / 2 - vw / 2, y: (b.y0 + b.y1) / 2 - vh / 2, w: vw });
-  }
   function selectState(id) {
-    setSelState(id); setSelPoi(null); setFState('');
-    fitBox(FEATURES.find((f) => f.id === id).box);
-  }
-  function zoom(f) {
-    setView((v) => { const w = Math.min(MAP_WIDTH, Math.max(80, v.w * f)); return { x: v.x + (v.w - w) / 2, y: v.y + (v.w - w) / 2 * MAP_HEIGHT / MAP_WIDTH, w }; });
-  }
-  function reset() { setView(FULL); setSelState(null); setSelPoi(null); }
-
-  const onPointerDown = (e) => { drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; };
-  const onPointerMove = (e) => {
-    const d = drag.current;
-    if (d && e.buttons) {
-      const dx = e.clientX - d.x; const dy = e.clientY - d.y;
-      if (Math.abs(dx) + Math.abs(dy) > 5) d.moved = true;
-      if (d.moved) setView((v) => ({ ...v, x: d.vx - dx * k, y: d.vy - dy * k }));
+    setSelState(id);
+    setSelPoi(null);
+    setFState('');
+    const layer = stateLayersRef.current[id];
+    if (layer && mapRef.current) {
+      mapRef.current.fitBounds(layer.getBounds(), { padding: [28, 28], maxZoom: 12 });
     }
-  };
-  const onPointerUp = () => { setTimeout(() => { drag.current = null; }, 0); };
-  const clickOK = () => !drag.current?.moved;
+  }
 
-  const hoverTip = (id) => (e) => {
-    if (e.pointerType !== 'mouse' || !wrap.current) return;
-    const r = wrap.current.getBoundingClientRect();
-    setHover({ id, x: e.clientX - r.left + 12, y: e.clientY - r.top + 12 });
-  };
+  function resetView() {
+    setSelState(null);
+    setSelPoi(null);
+    mapRef.current?.fitBounds(PENINSULA_BOUNDS, { padding: [20, 20] });
+  }
+
+  function fitPlaces() {
+    const m = mapRef.current;
+    if (!m) return;
+    const coords = pinned.map((p) => [p.location.lat, p.location.lng]);
+    if (coords.length > 0) {
+      m.fitBounds(L.latLngBounds(coords), { padding: [36, 48], maxZoom: 16 });
+    } else if (selState && stateLayersRef.current[selState]) {
+      m.fitBounds(stateLayersRef.current[selState].getBounds(), { padding: [28, 28], maxZoom: 12 });
+    } else {
+      m.fitBounds(PENINSULA_BOUNDS, { padding: [20, 20] });
+    }
+  }
+
+  handlersRef.current = { measuring, selectState };
+
+  // Initialize georeferenced Leaflet map once
+  useEffect(() => {
+    const m = L.map(mapRoot.current, {
+      zoomControl: true,
+      attributionControl: true,
+      minZoom: 5,
+      maxZoom: 19
+    });
+    m.fitBounds(PENINSULA_BOUNDS, { padding: [16, 16] });
+    mapRef.current = m;
+
+    L.control.scale({ position: 'bottomright', metric: true, imperial: false, maxWidth: 110 }).addTo(m);
+
+    const geoLayer = L.geoJSON(boundaries, {
+      style: () => ({
+        className: 'poi-state',
+        color: '#ffffff',
+        weight: 1.5,
+        fillColor: '#7cc576',
+        fillOpacity: 0.9
+      }),
+      onEachFeature: (feature, layer) => {
+        const id = feature?.properties?.id;
+        if (id) stateLayersRef.current[id] = layer;
+        layer.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          if (handlersRef.current.measuring) {
+            setPoints((old) => [...old, e.latlng]);
+            return;
+          }
+          if (id) handlersRef.current.selectState(id);
+        });
+      }
+    }).addTo(m);
+    geoLayerRef.current = geoLayer;
+
+    pinsLayerRef.current = L.layerGroup().addTo(m);
+    rulerLayerRef.current = L.layerGroup().addTo(m);
+
+    m.on('click', (e) => {
+      if (handlersRef.current.measuring) {
+        setPoints((old) => [...old, e.latlng]);
+      }
+    });
+
+    const ro = new ResizeObserver(() => m.invalidateSize());
+    if (mapRoot.current) ro.observe(mapRoot.current);
+
+    return () => {
+      ro.disconnect();
+      m.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Optional free OpenStreetMap street tiles
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    setTileError(false);
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+      tileLayerRef.current = null;
+    }
+    if (street) {
+      const t = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+        updateWhenIdle: true,
+        keepBuffer: 0
+      });
+      t.on('tileerror', () => setTileError(true));
+      t.addTo(m);
+      tileLayerRef.current = t;
+    }
+    geoLayerRef.current?.setStyle({ fillOpacity: street ? 0.25 : 0.9 });
+  }, [street]);
+
+  // Highlight selected state polygon
+  useEffect(() => {
+    Object.entries(stateLayersRef.current).forEach(([id, layer]) => {
+      const isSelected = selState === id;
+      layer.setStyle({
+        fillColor: isSelected ? '#f4b400' : '#7cc576',
+        weight: isSelected ? 2.5 : 1.5
+      });
+    });
+  }, [selState]);
+
+  // Render georeferenced POI markers
+  useEffect(() => {
+    const l = pinsLayerRef.current;
+    if (!l) return;
+    l.clearLayers();
+    pinned.forEach((p) => {
+      const meta = STATUS_META[p.status] || STATUS_META.approved;
+      const unconfirmed = pinKind(p, role) === 'unconfirmed';
+      const icon = L.divIcon({
+        className: 'poi-pin',
+        html: `<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:${meta.color};color:#fff;border:2px solid #fff;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.35);${unconfirmed ? 'outline:2px dashed #111;' : ''}">${meta.shape}</span>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      });
+      const marker = L.marker([p.location.lat, p.location.lng], {
+        icon,
+        keyboard: true,
+        title: displayName(p, lang)
+      });
+      marker.bindTooltip(displayName(p, lang));
+      marker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        if (handlersRef.current.measuring) {
+          setPoints((old) => [...old, L.latLng(p.location.lat, p.location.lng)]);
+          return;
+        }
+        setSelPoi(p.id);
+      });
+      marker.addTo(l);
+    });
+  }, [pinned, role, lang]);
+
+  // Render geodesic multi-point ruler overlay
+  useEffect(() => {
+    const l = rulerLayerRef.current;
+    if (!l) return;
+    l.clearLayers();
+    if (points.length > 1) {
+      L.polyline(points, { color: '#175ba7', dashArray: '7 6', weight: 3, interactive: false }).addTo(l);
+    }
+    points.forEach((p) => L.circleMarker(p, { radius: 5, color: '#175ba7', fillOpacity: 1, interactive: false }).addTo(l));
+  }, [points]);
+
+  const rulerDistanceMeters = computePolylineDistanceMeters(points);
   const stateMatches = REGIONS.filter((r) => !stateQ || `${r.en} ${r.zh}`.toLowerCase().includes(stateQ.toLowerCase()));
   const poiSel = selPoi && visible.find((p) => p.id === selPoi);
 
@@ -135,9 +318,9 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
     <div className="poi-screen">
       <header className="poi-top">
         <div>
-          <span className="operator-badge">MASTER MAP</span>
-          <h1>Peninsular Malaysia Places</h1>
-          <p className="poi-muted">Pins use verified coordinates only. Illustrations are decorative.</p>
+          <span className="operator-badge">{copy.badge}</span>
+          <h1>{copy.title}</h1>
+          <p className="poi-muted">{copy.subtitle}</p>
         </div>
         <div className="poi-top-actions">
           {DEMO_ROLES_ENABLED ? (
@@ -148,124 +331,114 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
               </select>
             </>
           ) : (
-            <span className="poi-muted" data-testid="poi-role-label">{role === 'passenger' ? 'Public view – sign in as a driver in the itinerary builder for more' : `Signed in (${role})`}</span>
+            <span className="poi-muted" data-testid="poi-role-label">
+              {role === 'passenger' ? copy.publicHint : copy.signedIn(role)}
+            </span>
           )}
           <div className="poi-btnrow">
-            <button type="button" className="btn-secondary" onClick={() => setLang(lang === 'en' ? 'zh' : 'en')}>{lang === 'en' ? '中文' : 'English'}</button>
-            {staff && <button type="button" className="btn-secondary" onClick={onOpenCollect}>📋 Collect / review</button>}
-            {staff && <button type="button" className="btn-secondary" onClick={onOpenOperator}>🚐 Itinerary</button>}
-            <button type="button" className="btn-subtle" onClick={onBack}>✕ Close</button>
+            <button type="button" className="btn-secondary" onClick={() => setLang(lang === 'en' ? 'zh' : 'en')}>
+              {lang === 'en' ? '中文' : 'English'}
+            </button>
+            <button type="button" className="btn-secondary" aria-pressed={street} onClick={() => setStreet((v) => !v)}>
+              {copy.streetToggle}
+            </button>
+            {staff && <button type="button" className="btn-secondary" onClick={onOpenCollect}>{copy.collect}</button>}
+            {staff && <button type="button" className="btn-secondary" onClick={onOpenOperator}>{copy.itinerary}</button>}
+            <button type="button" className="btn-subtle" onClick={onBack}>{copy.close}</button>
           </div>
         </div>
       </header>
 
       <div className="poi-filters" role="search">
-        <input className="form-input" type="search" aria-label="Search places" placeholder="Search name, tag, city…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="form-input" type="search" aria-label="Search places" placeholder={copy.searchPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="form-input" aria-label="Filter by state" value={fState} onChange={(e) => { setFState(e.target.value); setSelState(null); }}>
-          <option value="">All states</option>{REGIONS.map((r) => <option key={r.id} value={r.en}>{r.en}</option>)}
+          <option value="">{copy.allStates}</option>{REGIONS.map((r) => <option key={r.id} value={r.en}>{lang === 'zh' ? `${r.zh} (${r.en})` : r.en}</option>)}
         </select>
         <select className="form-input" aria-label="Filter by city" value={fCity} onChange={(e) => setFCity(e.target.value)}>
-          <option value="">All cities</option>{cities.map((c) => <option key={c}>{c}</option>)}
+          <option value="">{copy.allCities}</option>{cities.map((c) => <option key={c}>{c}</option>)}
         </select>
         <select className="form-input" aria-label="Filter by category" value={fCat} onChange={(e) => setFCat(e.target.value)}>
-          <option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}
+          <option value="">{copy.allCategories}</option>{cats.map((c) => <option key={c}>{c}</option>)}
         </select>
         {staff && (
           <select className="form-input" aria-label="Filter by status" value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
-            <option value="">All statuses</option>{Object.entries(STATUS_META).map(([s, m]) => <option key={s} value={s}>{m.label}</option>)}
+            <option value="">{copy.allStatuses}</option>{Object.entries(STATUS_META).map(([s, m]) => <option key={s} value={s}>{m.label}</option>)}
           </select>
         )}
       </div>
 
       <div className="poi-layout">
         <section className="poi-mapcol" aria-label="Map of Peninsular Malaysia">
-          <div className="poi-map-wrap" ref={wrap}>
-            <svg
-              viewBox={`${view.x} ${view.y} ${view.w} ${h}`} className="poi-svg" role="group"
-              aria-label="Map. Use Tab to move between states and Enter to open one."
-              onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-            >
-              <defs>
-                <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4fc3f7" /><stop offset="1" stopColor="#0288d1" /></linearGradient>
-              </defs>
-              <rect x={-2000} y={-2000} width={6000} height={6000} fill="url(#sea)" />
-              {FEATURES.map((f) => {
-                const r = regionById(f.id);
-                const c = counts[r.en]?.total || 0;
-                const active = selState === f.id || hover?.id === f.id;
-                return (
-                  <path
-                    key={f.id} d={f.d} tabIndex={0} role="button"
-                    aria-label={`${r.en}, ${c} ${c === 1 ? 'place' : 'places'}. Press Enter to explore.`}
-                    aria-pressed={selState === f.id}
-                    className={`poi-state ${active ? 'active' : ''}`}
-                    onPointerEnter={hoverTip(f.id)} onPointerMove={hoverTip(f.id)} onPointerLeave={() => setHover(null)}
-                    onClick={() => { if (clickOK()) selectState(f.id); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectState(f.id); } }}
-                  />
-                );
-              })}
-              <g aria-hidden="true" pointerEvents="none">
-                {DECOR.map((d, i) => { const p = project(d.lat, d.lng); return <text key={i} x={p.x} y={p.y} fontSize={26 * k} textAnchor="middle" opacity="0.85">{d.t}</text>; })}
-              </g>
-              <g>
-                {clusters.map((c) => (
-                  <g key={c.id} transform={`translate(${c.x} ${c.y}) scale(${k})`}>
-                    {c.type === 'cluster' ? (
-                      <g role="button" tabIndex={0} aria-label={`${c.count} places grouped. Press Enter to zoom in.`} className="poi-pin"
-                        onClick={(e) => { e.stopPropagation(); if (clickOK()) fitBox({ x0: Math.min(...c.items.map((i) => i.x)), x1: Math.max(...c.items.map((i) => i.x)), y0: Math.min(...c.items.map((i) => i.y)), y1: Math.max(...c.items.map((i) => i.y)) }, 30); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') fitBox({ x0: Math.min(...c.items.map((i) => i.x)), x1: Math.max(...c.items.map((i) => i.x)), y0: Math.min(...c.items.map((i) => i.y)), y1: Math.max(...c.items.map((i) => i.y)) }, 30); }}>
-                        <circle r="15" fill="#C8102E" stroke="#fff" strokeWidth="2" /><text textAnchor="middle" y="5" fill="#fff" fontSize="13" fontWeight="700">{c.count}</text>
-                      </g>
-                    ) : (
-                      <g role="button" tabIndex={0} className="poi-pin" aria-label={`${displayName(c.poi, lang)}, ${STATUS_META[c.poi.status].label}${c.kind === 'unconfirmed' ? ', location not verified' : ''}`}
-                        onClick={(e) => { e.stopPropagation(); if (clickOK()) setSelPoi(c.id); }} onKeyDown={(e) => { if (e.key === 'Enter') setSelPoi(c.id); }}>
-                        <circle r="14" fill="#fff" fillOpacity="0.01" />
-                        <text textAnchor="middle" y="6" fontSize="20" fill={STATUS_META[c.poi.status].color} stroke="#fff" strokeWidth="1.5" paintOrder="stroke">{STATUS_META[c.poi.status].shape}</text>
-                        {c.kind === 'unconfirmed' && <circle r="13" fill="none" stroke="#111" strokeWidth="1.5" strokeDasharray="3 3" />}
-                      </g>
-                    )}
-                  </g>
-                ))}
-              </g>
-            </svg>
-            <div className="poi-zoom">
-              <button type="button" aria-label="Zoom in" onClick={() => zoom(0.6)}>＋</button>
-              <button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 0.6)}>－</button>
-              <button type="button" aria-label="Reset map view" onClick={reset}>⟲</button>
-            </div>
-            {hover && <div className="poi-tip" style={{ left: hover.x, top: hover.y }} role="tooltip"><StateSummary id={hover.id} counts={counts} staff={staff} /></div>}
+          <div className="poi-map-wrap poi-leaflet-wrap">
+            <div ref={mapRoot} className="poi-leaflet-canvas" aria-label="Georeferenced Peninsular Malaysia map" />
+            <MapControls
+              onFit={fitPlaces}
+              fitLabel={copy.fitPlaces}
+              onZoomSelect={(z) => mapRef.current?.setZoom(z)}
+              zoomPlaceholder={copy.zoom}
+              measuring={measuring}
+              onToggleRuler={() => { setMeasuring((v) => !v); setPoints([]); }}
+              rulerLabel={copy.ruler}
+              endRulerLabel={copy.endRuler}
+              pointsCount={points.length}
+              distanceMeters={rulerDistanceMeters}
+              onUndoPoint={() => setPoints((v) => v.slice(0, -1))}
+              northLabel={copy.north}
+              rulerHint={copy.rulerHint}
+              undoLabel={copy.undo}
+              presetLabels={copy.presets}
+            />
+            {!street && <div className="map-local-label">{copy.offlineNotice}</div>}
+            {street && tileError && <div role="status" className="map-local-label">Some street tiles unavailable. Boundaries and pins still work.</div>}
           </div>
           <div className="poi-legend" aria-label="Map key">
-            {staff ? Object.entries(STATUS_META).map(([s, m]) => <span key={s}><b style={{ color: m.color }} aria-hidden="true">{m.shape}</b> {m.label}</span>) : <span><b style={{ color: STATUS_META.approved.color }} aria-hidden="true">●</b> Approved place</span>}
-            {staff && <span>⬚ dashed ring = coordinates not verified</span>}
+            {staff ? Object.entries(STATUS_META).map(([s, m]) => <span key={s}><b style={{ color: m.color }} aria-hidden="true">{m.shape}</b> {m.label}</span>) : <span><b style={{ color: STATUS_META.approved.color }} aria-hidden="true">●</b> {copy.approvedKey}</span>}
+            {staff && <span>{copy.dashedRing}</span>}
           </div>
-          <p className="poi-muted poi-attr">{boundaries.metadata.attribution} No third-party map tiles are loaded.</p>
+          <p className="poi-muted poi-attr">{boundaries.metadata.attribution}</p>
         </section>
 
         <aside className="poi-side">
-          {selState && <div className="poi-selected" role="status"><StateSummary id={selState} counts={counts} staff={staff} />
-            <button type="button" className="btn-subtle" onClick={reset}>Show all states</button></div>}
-          <label className="form-label" htmlFor="state-search">Find a state</label>
-          <input id="state-search" className="form-input" type="search" placeholder="Type a state name" value={stateQ} onChange={(e) => setStateQ(e.target.value)} />
+          {selState && (
+            <div className="poi-selected" role="status">
+              <StateSummary id={selState} counts={counts} staff={staff} lang={lang} />
+              <button type="button" className="btn-subtle" onClick={resetView}>{copy.showAllStates}</button>
+            </div>
+          )}
+          <label className="form-label" htmlFor="state-search">{copy.findState}</label>
+          <input id="state-search" className="form-input" type="search" placeholder={copy.typeState} value={stateQ} onChange={(e) => setStateQ(e.target.value)} />
           <ul className="poi-statelist" aria-label="States and federal territories">
             {stateMatches.map((r) => (
-              <li key={r.id}><button type="button" className={selState === r.id ? 'on' : ''} onClick={() => selectState(r.id)}>
-                {r.en} <span lang="zh">{r.zh}</span> <span className="poi-count">{counts[r.en]?.total || 0}</span></button></li>
+              <li key={r.id}>
+                <button type="button" className={selState === r.id ? 'on' : ''} onClick={() => selectState(r.id)}>
+                  {r.en} <span lang="zh">{r.zh}</span> <span className="poi-count">{counts[r.en]?.total || 0}</span>
+                </button>
+              </li>
             ))}
           </ul>
           {counts.__unknown__ && <p className="poi-muted">{counts.__unknown__.total} place(s) have no state yet.</p>}
 
           {poiSel && <PoiCard poi={poiSel} role={role} lang={lang} onClose={() => setSelPoi(null)} onChange={() => mutate(() => {})} />}
 
-          <h3>Places ({filtered.length})</h3>
+          <h3>{copy.placesCount(filtered.length)}</h3>
           {unpinned.length > 0 && <p className="poi-muted">{unpinned.length} without an exact verified pin are listed below, not drawn on the map.</p>}
-          {filtered.length === 0 && <p className="poi-muted">{visible.length === 0 ? (staff ? 'No places yet. Open “Collect / review” to import the starter collection.' : 'No approved places are published yet.') : 'No places match these filters.'}</p>}
+          {filtered.length === 0 && (
+            <p className="poi-muted">
+              {visible.length === 0 ? (staff ? copy.noPlacesStaff : copy.noApproved) : copy.noMatches}
+            </p>
+          )}
           <ul className="poi-list">
             {filtered.slice(0, 200).map((p) => (
-              <li key={p.id}><button type="button" onClick={() => setSelPoi(p.id)}>
-                {staff && <span style={{ color: STATUS_META[p.status].color }} aria-hidden="true">{STATUS_META[p.status].shape} </span>}
-                {displayName(p, lang)} <span className="poi-muted">{p.location.state || 'state unknown'}{pinKind(p, role) === 'none' ? ' · no exact pin' : pinKind(p, role) === 'unconfirmed' ? ' · pin unverified' : ''}</span></button></li>
+              <li key={p.id}>
+                <button type="button" onClick={() => setSelPoi(p.id)}>
+                  {staff && <span style={{ color: STATUS_META[p.status].color }} aria-hidden="true">{STATUS_META[p.status].shape} </span>}
+                  {displayName(p, lang)}{' '}
+                  <span className="poi-muted">
+                    {p.location.state || 'state unknown'}
+                    {pinKind(p, role) === 'none' ? ' · no exact pin' : pinKind(p, role) === 'unconfirmed' ? ' · pin unverified' : ''}
+                  </span>
+                </button>
+              </li>
             ))}
           </ul>
         </aside>

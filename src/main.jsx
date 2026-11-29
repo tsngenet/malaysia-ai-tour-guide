@@ -144,6 +144,9 @@ function App() {
 
   // Route Synchronization Helper
   const navigateTo = useCallback((newScreen, params = {}) => {
+    setShowAsk(false);
+    setShowShare(false);
+    setShowItinerary(false);
     setScreen(newScreen);
     if (params.tourId) {
       const local = getTourById(params.tourId, false);
@@ -203,6 +206,9 @@ function App() {
   // Listen for browser forward/backward navigation
   useEffect(() => {
     const handlePopState = () => {
+      setShowAsk(false);
+      setShowShare(false);
+      setShowItinerary(false);
       const parsed = parseRouteFromUrl();
       setScreen(parsed.screen);
       if (parsed.tourId) {
@@ -426,7 +432,12 @@ function App() {
           onOpenItinerary={() => setShowItinerary(true)}
           onNextStop={handleNextStop}
           onPrevStop={handlePrevStop}
-          onCompleteTour={() => setScreen(SCREENS.COMPLETED)}
+          onCompleteTour={() => {
+            if (journeyState.currentStop?.stopId) {
+              setVisitedStopIds(prev => new Set([...prev, journeyState.currentStop.stopId]));
+            }
+            setScreen(SCREENS.COMPLETED);
+          }}
           onBackToWelcome={() => navigateTo(SCREENS.LANDING)}
           onViewPlace={(placeId) => navigateTo(SCREENS.PLACE, { placeId })}
         />

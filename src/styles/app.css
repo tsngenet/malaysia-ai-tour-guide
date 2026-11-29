@@ -3413,3 +3413,211 @@ h1, h2, h3, h4, p {
 .recorder-current textarea{width:100%;}.recorder-gps{border-top:1px solid var(--border-grey);padding:12px 0;}
 .recorder-error{padding:8px;background:#fff1f0;border:1px solid #a10e1a;color:#a10e1a;border-radius:8px;}
 .recorder-log{padding-left:24px;}.recorder-log li{padding:8px 0;border-bottom:1px solid var(--border-light);}.recorder-log small{display:block;color:var(--text-muted);overflow-wrap:anywhere;}
+
+/* ================= QA REPAIR CYCLE 02 OVERRIDES ================= */
+/* QA-02 / QA-12: Responsive Desktop Framing & Wide Map Viewing Area */
+@media (min-width: 768px) {
+  .app-shell {
+    max-width: 760px;
+  }
+  .app-shell:has(.poi-screen),
+  .app-shell:has(.operator-container),
+  .app-shell:has(.review-container),
+  .app-shell:has(.collector-shell) {
+    max-width: 1200px;
+  }
+}
+
+/* QA-04: High-contrast Malaysia highlight on dark red welcome hero card */
+.welcome-hero-card .text-highlight {
+  color: #FFD54F;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* QA-01 / QA-10: Operator header responsive stacking + wrapped filter pills & stop titles */
+.operator-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.operator-header-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .operator-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .operator-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+.dest-filter-tabs,
+.cat-filter-tabs,
+.filter-pills-row,
+.operator-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-x: visible;
+}
+.playlist-title,
+.playlist-content strong,
+.playlist-content span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* QA-05: Consistent button styling across public map, operator, driver, and review views */
+.btn-secondary,
+.btn-subtle,
+.btn-primary,
+.btn-approve,
+.btn-reject {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.btn-secondary {
+  background: #FFFFFF;
+  color: var(--primary-red);
+  border: 1px solid #E5B8BF;
+}
+.btn-secondary:hover {
+  background: #FFF5F6;
+}
+.btn-secondary[aria-pressed="true"] {
+  background: #175BA7;
+  color: #FFFFFF;
+  border-color: #175BA7;
+}
+.btn-subtle {
+  background: #F4F4F6;
+  color: #374151;
+  border: 1px solid #D1D5DB;
+}
+.btn-subtle:hover {
+  background: #E5E7EB;
+}
+.btn-primary {
+  background: var(--primary-red);
+  color: #FFFFFF;
+  border: 1px solid var(--primary-red);
+}
+.btn-approve {
+  background: #168A4A;
+  color: #FFFFFF;
+  border: 1px solid #168A4A;
+}
+.btn-reject {
+  background: #FFF1F2;
+  color: #B91C1C;
+  border: 1px solid #FECDD3;
+}
+
+/* QA-11: Review queue metadata token spacing */
+.review-card-header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.review-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Shared Georeferenced MapControls & Ruler Bar (Public Map + Driver PersonalMap) */
+.collector-map-tools {
+  position: absolute;
+  z-index: 600;
+  left: 48px;
+  right: 12px;
+  top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  pointer-events: none;
+}
+.collector-map-tools > * {
+  pointer-events: auto;
+  background: #FFFFFF;
+  color: #263238;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 34px;
+  box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.collector-map-tools button {
+  cursor: pointer;
+}
+.collector-map-tools select {
+  width: auto;
+  font-size: 12px;
+  padding: 5px;
+  max-width: 112px;
+}
+.collector-map-tools button[aria-pressed="true"] {
+  background: #175ba7;
+  color: #FFFFFF;
+  border-color: #175ba7;
+}
+.collector-ruler-status {
+  position: absolute;
+  z-index: 600;
+  bottom: 50px;
+  left: 8px;
+  right: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #1E293B;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.collector-ruler-status button {
+  margin-left: auto;
+  padding: 4px 10px;
+  min-height: 28px;
+  border-radius: 6px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #1E293B;
+  font-weight: 600;
+  cursor: pointer;
+}
+.map-local-label {
+  position: absolute;
+  z-index: 500;
+  bottom: 10px;
+  left: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #343b37;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  max-width: 90%;
+}

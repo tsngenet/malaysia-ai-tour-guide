@@ -37,7 +37,7 @@ export function JourneyCompleteView({
         </h1>
 
         <p className="keepsake-intro">
-          Today you explored {exploredStops.length} landmark stops across {tour?.title?.[language] || tour?.title?.en || 'Malaysia'}.
+          Today you explored {exploredStops.length} landmark {exploredStops.length === 1 ? 'stop' : 'stops'} across {tour?.title?.[language] || tour?.title?.en || 'Malaysia'}.
         </p>
 
         {/* Dynamic Explored Places Checklist */}

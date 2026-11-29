@@ -69,7 +69,7 @@ export function LiveTourView({
     } else if (tabId === 'ask') {
       onOpenAsk();
     } else if (tabId === 'more') {
-      onOpenItinerary();
+      onOpenShare();
     }
   }
 
@@ -115,16 +115,18 @@ export function LiveTourView({
             <div className="section-card-header">
               <h3>📖 Historical & Cultural Context</h3>
             </div>
-            <p className={`story-paragraph ${showFullNarration ? 'expanded' : 'collapsed'}`}>
+            <p className={`story-paragraph ${showFullNarration || currentStop.narration.length <= 140 ? 'expanded' : 'collapsed'}`}>
               {currentStop.narration}
             </p>
-            <button
-              type="button"
-              className="btn-story-toggle"
-              onClick={() => setShowFullNarration(!showFullNarration)}
-            >
-              {showFullNarration ? '▲ Show Less' : '▼ Read Full Cultural Story'}
-            </button>
+            {currentStop.narration.length > 140 && (
+              <button
+                type="button"
+                className="btn-story-toggle"
+                onClick={() => setShowFullNarration(!showFullNarration)}
+              >
+                {showFullNarration ? '▲ Show Less' : '▼ Read Full Cultural Story'}
+              </button>
+            )}
           </section>
         )}
 

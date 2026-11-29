@@ -64,7 +64,7 @@ test('QA-01 through QA-12 regression guards', () => {
   // QA-02 & QA-12
   assert.ok(appCss.includes('.app-shell:has(.poi-screen)') && appCss.includes('max-width: 1200px'));
   assert.ok(poiCss.includes('clamp(380px, 60dvh, 640px)'));
-  assert.ok(poiCss.includes('left: 56px') && poiCss.includes('margin-bottom: 38px'));
+  assert.ok(poiCss.includes('left: 56px') && poiCss.includes('max-width: calc(100% - 145px)'));
   // QA-04
   assert.ok(appCss.includes('.welcome-hero-card .text-highlight') && appCss.includes('#FFD54F'));
   // QA-05

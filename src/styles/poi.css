@@ -14,9 +14,9 @@
 .poi-leaflet-wrap { height: clamp(380px, 60dvh, 640px); background: #4fc3f7; }
 .poi-leaflet-canvas { width: 100%; height: 100%; background: linear-gradient(180deg, #63ccf7 0%, #1ea2df 100%); }
 .poi-leaflet-wrap .leaflet-top.leaflet-left { top: 8px; left: 8px; }
-.poi-leaflet-wrap .collector-map-tools { top: 8px; left: 50px; right: 10px; }
-.poi-leaflet-wrap .leaflet-control-scale { margin-bottom: 24px; }
-.poi-leaflet-wrap .collector-ruler-status { bottom: 52px; }
+.poi-leaflet-wrap .collector-map-tools { top: 8px; left: 56px; right: 10px; }
+.poi-leaflet-wrap .leaflet-control-scale { margin-bottom: 38px; }
+.poi-leaflet-wrap .collector-ruler-status { bottom: 64px; }
 .poi-svg { display: block; width: 100%; height: auto; cursor: grab; background: #4fc3f7; }
 .poi-state { fill: #7cc576; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; transition: fill .15s; }
 .poi-state:hover, .poi-state.active { fill: #f4b400; }

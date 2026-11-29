@@ -3453,6 +3453,8 @@ h1, h2, h3, h4, p {
     justify-content: flex-start;
   }
 }
+.destinations-scroll-row,
+.categories-filter-row,
 .dest-filter-tabs,
 .cat-filter-tabs,
 .filter-pills-row,
@@ -3460,7 +3462,7 @@ h1, h2, h3, h4, p {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  overflow-x: visible;
+  overflow-x: visible !important;
 }
 .playlist-title,
 .playlist-content strong,
@@ -3525,12 +3527,85 @@ h1, h2, h3, h4, p {
   border: 1px solid #FECDD3;
 }
 
-/* QA-11: Review queue metadata token spacing */
+/* QA-11: Review queue metadata token spacing, filter tabs & cards */
+.review-container {
+  padding: 16px;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+.filter-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.filter-tab {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 38px;
+  background: #FFFFFF;
+  color: var(--charcoal);
+  border: 1px solid #D1D5DB;
+  cursor: pointer;
+}
+.filter-tab.active {
+  background: var(--primary-red);
+  color: #FFFFFF;
+  border-color: var(--primary-red);
+}
+.review-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+.review-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 .review-card-header > div {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+.badge-pill,
+.source-tag,
+.place-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.badge-pill {
+  background: #FEF3C7;
+  color: #92400E;
+}
+.badge-approved {
+  background: #DCFCE7;
+  color: #166534;
+}
+.badge-rejected {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+.source-tag,
+.place-tag {
+  background: #F3F4F6;
+  color: #374151;
 }
 .review-metadata {
   display: flex;
@@ -3538,6 +3613,13 @@ h1, h2, h3, h4, p {
   gap: 8px 14px;
   font-size: 12.5px;
   color: var(--text-muted);
+  margin-top: 8px;
+}
+.review-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 /* Shared Georeferenced MapControls & Ruler Bar (Public Map + Driver PersonalMap) */

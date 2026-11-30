@@ -28,6 +28,8 @@ import {
   publishTourSnapshot
 } from '../lib/firebase.js';
 
+import {DepartureControl} from '../DepartureControl.jsx';
+
 export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onOpenMap, onOpenDriver }) {
   const [poiPicks, setPoiPicks] = useState(() => getPicks());
   // Load initial tour draft
@@ -1210,6 +1212,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       )}
 
       {/* QR & Published Snapshot Modal */}
+      <DepartureControl tour={activeTour} uid={driverSession?.uid}/>
       {showQrModal && (
         <div className="modal-backdrop" onClick={() => setShowQrModal(false)}>
           <div className="modal-card qr-card" onClick={(e) => e.stopPropagation()}>
@@ -1247,6 +1250,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
               >
                 {copied ? '✓ Link Copied!' : '📋 Copy Passenger Link'}
               </button>
+              
               {onOpenTour && (
                 <button
                   type="button"

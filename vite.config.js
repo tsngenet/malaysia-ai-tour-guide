@@ -82,6 +82,7 @@ export default defineConfig(({ mode }) => {
     plugins: [seoForBuildMode(env, mode)],
     build: {
       rollupOptions: {
+        input: { main: 'index.html', passenger: 'passenger.html' },
         output: {
           manualChunks(id) {
             if (id.includes('node_modules/@firebase') || id.includes('node_modules/firebase')) {

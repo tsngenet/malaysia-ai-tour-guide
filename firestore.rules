@@ -111,7 +111,7 @@ service cloud.firestore {
     // ===============================================================
 
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
     function isOwner(userId) {
@@ -648,6 +648,73 @@ service cloud.firestore {
                                request.resource.data.suppliedBy == request.auth.uid &&
                                request.resource.data.suppliedAt is timestamp;
       allow delete: if false;
+    }
+
+    function passengerOwn(uid) { return request.auth != null && request.auth.uid == uid; }
+    match /driverDepartures/{uid} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid) && request.resource.data.keys().hasOnly(['sessionId','invite'])
+        && getAfter(/databases/$(database)/documents/departures/$(request.resource.data.sessionId)).data.driver == uid;
+    }
+    match /departures/{sid} {
+      function member() {
+        return request.auth != null && exists(/databases/$(database)/documents/departures/$(sid)/members/$(request.auth.uid));
+      }
+      function session() { return get(/databases/$(database)/documents/departures/$(sid)).data; }
+      function driver() { return isAuthenticated() && session().driver == request.auth.uid; }
+      allow get: if member() || isOwner(resource.data.driver);
+      allow create: if isAuthenticated() && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.resource.data.keys().hasOnly(['driver','status','index','count','started','form','agency','agencyId'])
+        && request.resource.data.driver == request.auth.uid && request.resource.data.status == 'active'
+        && request.resource.data.agencyId == request.auth.token.get('agencyId','')
+        && request.resource.data.started == request.time && request.resource.data.index == 0
+        && request.resource.data.count is int && request.resource.data.count > 0
+        && request.resource.data.agency is string && request.resource.data.form is string
+        && (request.resource.data.form == '' || request.resource.data.form.matches('https://.+'));
+      allow update: if isOwner(resource.data.driver) && resource.data.status == 'active' && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['index'])
+          && request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < resource.data.count)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','ended'])
+          && request.resource.data.status == 'ended' && request.resource.data.ended == request.time));
+      match /route/{id} {
+        allow create: if id == 'snapshot' && isAuthenticated()
+          && getAfter(/databases/$(database)/documents/departures/$(sid)).data.driver == request.auth.uid;
+        allow get: if driver() || (member() && session().status == 'active');
+      }
+      match /members/{uid} {
+        allow get: if passengerOwn(uid);
+        allow create: if passengerOwn(uid) && session().status == 'active'
+          && request.resource.data.keys().hasOnly(['invite','joined'])
+          && request.resource.data.joined == request.time
+          && get(/databases/$(database)/documents/departureInvites/$(request.resource.data.invite)).data.sessionId == sid;
+      }
+      match /ratings/{uid} {
+        allow get: if passengerOwn(uid) || isAdminOrOperator();
+        allow list: if isAdminOrOperator();
+        allow create: if passengerOwn(uid) && member() && session().status == 'ended' && session().form == ''
+          && request.time < session().ended + duration.value(7,'d')
+          && request.resource.data.keys().hasOnly(['stars','comment','submitted'])
+          && request.resource.data.submitted == request.time && request.resource.data.stars is int
+          && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+          && request.resource.data.comment is string && request.resource.data.comment.size() <= 3000;
+      }
+    }
+    match /agencyFeedback/{agency}/responses/{key} {
+      function trip() {return get(/databases/$(database)/documents/departures/$(request.resource.data.sessionId)).data;}
+      function original() {return getAfter(/databases/$(database)/documents/departures/$(request.resource.data.sessionId)/ratings/$(request.auth.uid)).data;}
+      allow read: if isAuthenticated() && request.auth.token.get('agencyId','') == agency && request.auth.token.get('agencyReviewer',false) == true;
+      allow create: if request.auth != null && request.resource.data.passenger == request.auth.uid
+        && key == request.resource.data.sessionId + '_' + request.auth.uid
+        && trip().agencyId == agency && trip().driver == request.resource.data.driver
+        && request.resource.data.keys().hasOnly(['passenger','driver','sessionId','submitted','stars','comment'])
+        && original().submitted == request.time && request.resource.data.submitted == request.time
+        && original().stars == request.resource.data.stars && original().comment == request.resource.data.comment;
+    }
+    match /departureInvites/{token} {
+      allow get: if request.auth != null;
+      allow update: if isAuthenticated() && get(/databases/$(database)/documents/departures/$(resource.data.sessionId)).data.driver == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ended']) && request.resource.data.ended == true;
+      allow create: if isAuthenticated() && request.resource.data.keys().hasOnly(['sessionId'])
+        && getAfter(/databases/$(database)/documents/departures/$(request.resource.data.sessionId)).data.driver == request.auth.uid;
     }
 
     match /{document=**} {

@@ -57,7 +57,7 @@ function Feedback({trip,sid,uid}) {
 function Passenger(){
   const [view,set]=useState({status:'Connecting to your trip'});
   useEffect(()=>{
-    let generation=0,unsubscribe=()=>{};
+    let generation=0,unsubscribe=()=>{},interrupted=false,checking=false;
     async function connect(){
       const turn=++generation;unsubscribe();set({status:'Connecting to your trip'});
       const current=()=>turn===generation;
@@ -100,8 +100,20 @@ function Passenger(){
         },()=>{if(current())set({status:'Trip unavailable'})});
       }catch{if(current())set({status:'Trip unavailable. Check your connection or ask your driver for the current QR code.'})}
     }
+    async function checkConnection(){
+      if(document.hidden || checking) return;
+      checking=true;
+      try {
+        const response=await fetch('/passenger.html?connection', {method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(5000)});
+        if(!response.ok)throw Error('Offline');
+        if(interrupted){interrupted=false;connect()}
+      } catch {
+        interrupted=true;generation++;unsubscribe();set({status:'Waiting for connection'});
+      } finally {checking=false}
+    }
+    const timer=setInterval(checkConnection,15000);
     connect(); const events=['online','offline','hashchange','pageshow'];events.forEach(e=>window.addEventListener(e,connect));document.addEventListener('visibilitychange',connect);
-    return ()=>{generation++;unsubscribe();events.forEach(e=>window.removeEventListener(e,connect));document.removeEventListener('visibilitychange',connect)};
+    return ()=>{clearInterval(timer);generation++;unsubscribe();events.forEach(e=>window.removeEventListener(e,connect));document.removeEventListener('visibilitychange',connect)};
   },[]);
   return <main><header>Malaysia AI Interactive Guide</header>{view.status==='live'?<Live route={view.route} index={view.index}/>:view.status==='ended'?<Feedback {...view}/>:<h1 role="status">{view.status}</h1>}</main>;
 }

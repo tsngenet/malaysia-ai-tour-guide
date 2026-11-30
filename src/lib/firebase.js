@@ -145,7 +145,7 @@ export function getDriverSession() {
  */
 export function onDriverAuthStateChanged(callback) {
   return onAuthStateChanged(auth, (user) => {
-    if (user) {
+    if (user && !user.isAnonymous) {
       const session = {
         uid: user.uid,
         email: user.email,

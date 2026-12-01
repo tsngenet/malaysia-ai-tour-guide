@@ -36,6 +36,18 @@ export function inPeninsulaBox(lat, lng) {
 
 const dated = (o) => ({ text: str(o?.text), checkedAt: str(o?.checkedAt) });
 const list = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+const multiText = (m) => ({
+  en: str(m?.en),
+  ms: str(m?.ms),
+  zh: str(m?.zh),
+  yue: str(m?.yue)
+});
+const multiList = (m) => ({
+  en: list(m?.en),
+  ms: list(m?.ms),
+  zh: list(m?.zh),
+  yue: list(m?.yue)
+});
 
 /** Coerce arbitrary input into a canonical POI object. Never invents data. */
 export function normalizePoi(input = {}) {
@@ -48,22 +60,32 @@ export function normalizePoi(input = {}) {
   const entLng = toNumber(ent.lng);
   const visit = input.visit || {};
   const act = input.activities || {};
+  const narr = input.narrative || {};
 
   const poi = {
     schemaVersion: SCHEMA_VERSION,
     id: str(input.id),
     status: oneOf(input.status, STATUSES, 'draft'),
-    names: { en: str(input.names?.en), zh: str(input.names?.zh), ms: str(input.names?.ms) },
+    names: multiText(input.names),
     aliases: list(input.aliases),
     category: str(input.category),
     subcategory: str(input.subcategory),
     tags: list(input.tags).map((t) => t.toLowerCase()),
-    summary: { en: str(input.summary?.en), zh: str(input.summary?.zh) },
-    story: { en: str(input.story?.en), zh: str(input.story?.zh) },
+    summary: multiText(input.summary),
+    story: multiText(input.story),
+    narrative: {
+      historicalBackground: multiText(narr.historicalBackground),
+      interestingFacts: multiList(narr.interestingFacts),
+      hiddenGems: multiList(narr.hiddenGems),
+      culturalSignificance: multiText(narr.culturalSignificance),
+      folklore: multiText(narr.folklore)
+    },
     location: {
       state: str(loc.state),
       stateBasis: oneOf(loc.stateBasis, ['documented', 'inferred', 'unknown'], loc.state ? 'inferred' : 'unknown'),
-      city: str(loc.city),
+      district: str(loc.district),
+      locality: str(loc.locality || loc.city),
+      city: str(loc.city || loc.locality),
       address: str(loc.address),
       lat: hasCoords ? lat : null,
       lng: hasCoords ? lng : null,
@@ -125,6 +147,7 @@ export function normalizePoi(input = {}) {
     },
     createdAt: str(input.createdAt),
     updatedAt: str(input.updatedAt),
+    lastVerifiedAt: str(input.lastVerifiedAt),
     createdBy: str(input.createdBy),
     version: Number.isInteger(input.version) ? input.version : 1
   };
@@ -183,5 +206,9 @@ export function newPoiId() {
   return `poi_${rnd}`;
 }
 
-export const displayName = (poi, lang = 'en') =>
-  (lang === 'zh' ? poi.names.zh || poi.names.en : poi.names.en || poi.names.zh) || poi.names.ms || poi.id;
+export const displayName = (poi, lang = 'en') => {
+  if (lang === 'yue') return poi.names.yue || poi.names.zh || poi.names.en || poi.names.ms || poi.id;
+  if (lang === 'zh') return poi.names.zh || poi.names.en || poi.names.ms || poi.id;
+  if (lang === 'ms') return poi.names.ms || poi.names.en || poi.names.zh || poi.id;
+  return poi.names.en || poi.names.zh || poi.names.ms || poi.id;
+};

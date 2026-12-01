@@ -13,6 +13,9 @@ self.addEventListener('activate',event=>{
     await self.clients.claim();
   })());
 });
+function passengerNavigation(path){
+  return path==='/passenger.html'||path==='/passenger';
+}
 function appNavigation(path){
   return path==='/'||path==='/index.html'||/^\/(driver|operator|map|poi|review|place|live|tour|t)(\/.*)?$/.test(path);
 }
@@ -20,10 +23,11 @@ self.addEventListener('fetch',event=>{
   const request=event.request,url=new URL(request.url);
   if(request.method!=='GET'||url.origin!==self.location.origin)return;
   // Never intercept Firebase, APIs, location history, photo blobs, or arbitrary network responses.
-  if(request.mode==='navigate'&&appNavigation(url.pathname)){
+  if(request.mode==='navigate'&&(passengerNavigation(url.pathname)||appNavigation(url.pathname))){
+    const fallback=passengerNavigation(url.pathname)?'/passenger.html':'/index.html';
     event.respondWith(fetch(request).catch(async()=>{
       const cache=await caches.open(CACHE);
-      return (await cache.match('/index.html'))||new Response('Offline. Open the app online once to install the app shell.',{status:503,headers:{'Content-Type':'text/plain'}});
+      return (await cache.match(fallback))||new Response('Offline. Open the app online once to install the app shell.',{status:503,headers:{'Content-Type':'text/plain'}});
     }));
     return;
   }

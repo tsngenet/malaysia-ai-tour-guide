@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import QRCode from 'qrcode';
-import {writeBatch, doc, onSnapshot, runTransaction, serverTimestamp, updateDoc} from 'firebase/firestore';
+import {writeBatch, doc, onSnapshot, runTransaction, serverTimestamp, Timestamp, updateDoc} from 'firebase/firestore';
 import {auth, db} from './lib/firebase.js';
 import {serializePublishedTourStops} from './lib/tourSerialization.js';
 import {ATTRACTIONS} from './data/attractions.js';
@@ -32,14 +32,31 @@ export function DepartureControl({tour, uid}) {
     if(url && new URL(url).protocol!=='https:') throw Error('Use an HTTPS agency form link.');
     const stops=serializePublishedTourStops(tour.stops).map(stop=>{
       const place=ATTRACTIONS[stop.attractionId] || {};
-      return {title:stop.title?.en || stop.poiRef?.name?.en || place.name?.en || 'Stop',
-        story:stop.customNarration?.en || stop.poiRef?.summary?.en || place.narration?.en || '',
-        coordinates:stop.coordinates || place.coordinates || null};
+      const titles={
+        en: stop.title?.en || stop.poiRef?.name?.en || place.name?.en || 'Stop',
+        ms: stop.title?.ms || stop.poiRef?.name?.ms || place.name?.ms || '',
+        zh: stop.title?.zh || stop.poiRef?.name?.zh || place.name?.zh || '',
+        yue: stop.title?.yue || stop.poiRef?.name?.yue || place.name?.yue || ''
+      };
+      const stories={
+        en: stop.customNarration?.en || stop.poiRef?.summary?.en || place.narration?.en || '',
+        ms: stop.customNarration?.ms || stop.poiRef?.summary?.ms || place.narration?.ms || '',
+        zh: stop.customNarration?.zh || stop.poiRef?.summary?.zh || place.narration?.zh || '',
+        yue: stop.customNarration?.yue || stop.poiRef?.summary?.yue || place.narration?.yue || ''
+      };
+      return {
+        title: titles.en,
+        story: stories.en,
+        titles,
+        stories,
+        coordinates: stop.coordinates || place.coordinates || null
+      };
     });
     if(!stops.length) throw Error('Add a stop first.');
     const identity=await auth.currentUser.getIdTokenResult();
     const agencyId=identity.claims.agencyId || '';
     const sessionId=crypto.randomUUID(), invite=crypto.randomUUID();
+    const expiresAt=Timestamp.fromMillis(Date.now()+24*3600*1000);
     const own=doc(db,'driverDepartures',uid);
     await runTransaction(db,async tx=>{
       const prior=(await tx.get(own)).data();
@@ -47,7 +64,7 @@ export function DepartureControl({tour, uid}) {
       const ref=doc(db,'departures',sessionId);
       tx.set(ref,{driver:uid,status:'active',index:0,count:stops.length,started:serverTimestamp(),agencyId,agency:identity.claims.agencyName || agencyId || 'MAIG',form:url});
       tx.set(doc(ref,'route','snapshot'),{title:tour.title?.en || 'Your journey',stops});
-      tx.set(doc(db,'departureInvites',invite),{sessionId});
+      tx.set(doc(db,'departureInvites',invite),{sessionId,expiresAt});
       tx.set(own,{sessionId,invite});
     });
   }

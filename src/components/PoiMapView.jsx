@@ -15,7 +15,7 @@ const COPY = {
   en: {
     badge: 'MASTER MAP',
     title: 'Peninsular Malaysia Places',
-    subtitle: 'Pins use verified coordinates only. Georeferenced offline map.',
+    subtitle: 'Pins use verified coordinates only. Street map online; state boundaries offline.',
     publicHint: 'Public view – sign in as a driver in the itinerary builder for more',
     signedIn: (r) => `Signed in (${r})`,
     collect: '📋 Collect / review',
@@ -44,7 +44,7 @@ const COPY = {
     north: 'North up',
     zoom: 'Zoom',
     presets: { country: 'Country', district: 'District', city: 'City', walking: 'Walking', pin: 'Pin detail' },
-    offlineNotice: 'Offline vector map — no street tiles loaded.'
+    offlineNotice: 'Offline: state boundaries only — no street tiles loaded.'
   },
   zh: {
     badge: '全马地图',
@@ -102,7 +102,7 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
   const { role, pois, mutate } = usePoiRuntime();
   const staff = isStaff(role);
   const [lang, setLang] = useState('en');
-  const [street, setStreet] = useState(false);
+  const [street, setStreet] = useState(() => navigator.onLine);
   const [tileError, setTileError] = useState(false);
   const [selState, setSelState] = useState(null);
   const [selPoi, setSelPoi] = useState(null);
@@ -245,7 +245,7 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
     if (street) {
       const t = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         updateWhenIdle: true,
         keepBuffer: 0
       });
@@ -253,8 +253,9 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
       t.addTo(m);
       tileLayerRef.current = t;
     }
-    geoLayerRef.current?.setStyle({ fillOpacity: street ? 0.25 : 0.9 });
-  }, [street]);
+      }, [street]);
+
+  useEffect(() => { geoLayerRef.current?.setStyle({ fillOpacity: street && !tileError ? 0.06 : 0.18 }); }, [street, tileError]);
 
   // Highlight selected state polygon
   useEffect(() => {
@@ -389,7 +390,7 @@ export function PoiMapView({ onBack, onOpenCollect, onOpenOperator }) {
               presetLabels={copy.presets}
             />
             {!street && <div className="map-local-label">{copy.offlineNotice}</div>}
-            {street && tileError && <div role="status" className="map-local-label">Some street tiles unavailable. Boundaries and pins still work.</div>}
+            {street && tileError && <div role="status" className="map-local-label">Street detail unavailable. Only state boundaries and verified pins are shown.</div>}
           </div>
           <div className="poi-legend" aria-label="Map key">
             {staff ? Object.entries(STATUS_META).map(([s, m]) => <span key={s}><b style={{ color: m.color }} aria-hidden="true">{m.shape}</b> {m.label}</span>) : <span><b style={{ color: STATUS_META.approved.color }} aria-hidden="true">●</b> {copy.approvedKey}</span>}

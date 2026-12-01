@@ -64,10 +64,10 @@ Instructions:
 - Do NOT hallucinate unverified historical or commercial claims.
 - Reply in the passenger's language (${language}).`;
 
-  // 1. Google Gemini 1.5 Flash / Pro REST API
+  // 1. Google Gemini REST API
   if (geminiApiKey && (!customEndpoint || customEndpoint.includes('googleapis.com'))) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite')}:generateContent`;
       const payload = {
         contents: [
           {
@@ -85,7 +85,7 @@ Instructions:
 
       const resp = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
         body: JSON.stringify(payload)
       });
 

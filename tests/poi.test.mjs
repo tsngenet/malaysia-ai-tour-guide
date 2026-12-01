@@ -285,3 +285,22 @@ test('normalize/validate: hours without date warn; verified coords need source',
   assert.equal(v.ok, false);
   assert.ok(v.warnings.some((w) => /hours/.test(w)));
 });
+
+test('CSV import preserves extended multilingual narrative, district, locality, and lastVerifiedAt', () => {
+  const csv = [
+    'candidate_id,name_en,name_yue,summary_ms,summary_yue,district,locality,last_verified_at,historical_background_en,interesting_facts_en,hidden_gems_zh,cultural_significance_ms,folklore_yue',
+    'K1,Kellie Castle,凱利古堡,Istana Kellie,凱利城堡,Batu Gajah,Kinta,2026-12-01,Built in 1915,Unfinished tower|Secret tunnel,二樓露台,Warisan Perak,傳說故事'
+  ].join('\n');
+  const [entry] = entriesFromCsv(csv);
+  assert.equal(entry.poi.names.yue, '凱利古堡');
+  assert.equal(entry.poi.summary.ms, 'Istana Kellie');
+  assert.equal(entry.poi.summary.yue, '凱利城堡');
+  assert.equal(entry.poi.location.district, 'Batu Gajah');
+  assert.equal(entry.poi.location.locality, 'Kinta');
+  assert.equal(entry.poi.lastVerifiedAt, '2026-12-01');
+  assert.equal(entry.poi.narrative.historicalBackground.en, 'Built in 1915');
+  assert.deepEqual(entry.poi.narrative.interestingFacts.en, ['Unfinished tower', 'Secret tunnel']);
+  assert.deepEqual(entry.poi.narrative.hiddenGems.zh, ['二樓露台']);
+  assert.equal(entry.poi.narrative.culturalSignificance.ms, 'Warisan Perak');
+  assert.equal(entry.poi.narrative.folklore.yue, '傳說故事');
+});

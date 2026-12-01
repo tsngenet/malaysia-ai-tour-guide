@@ -116,15 +116,35 @@ export function entryFromCsvRecord(rec, headers) {
   }
 
   const relatedText = get.related_text || '';
+  const langMap = (prefix) => ({
+    en: get[`${prefix}_en`],
+    ms: get[`${prefix}_ms`],
+    zh: get[`${prefix}_zh`],
+    yue: get[`${prefix}_yue`]
+  });
+  const langListMap = (prefix) => ({
+    en: pipe(get[`${prefix}_en`]),
+    ms: pipe(get[`${prefix}_ms`]),
+    zh: pipe(get[`${prefix}_zh`]),
+    yue: pipe(get[`${prefix}_yue`])
+  });
   const poi = normalizePoi({
     status: status === 'draft' ? 'draft' : 'needs_review',
-    names: { en: get.name_en, zh: get.name_zh, ms: get.name_ms },
+    names: langMap('name'),
     aliases: pipe(get.aliases),
     category: get.category, subcategory: get.subcategory, tags: pipe(get.tags),
-    summary: { en: get.summary_en, zh: get.summary_zh },
-    story: { en: get.story_en, zh: get.story_zh },
+    summary: langMap('summary'),
+    story: langMap('story'),
+    narrative: {
+      historicalBackground: langMap('historical_background'),
+      interestingFacts: langListMap('interesting_facts'),
+      hiddenGems: langListMap('hidden_gems'),
+      culturalSignificance: langMap('cultural_significance'),
+      folklore: langMap('folklore')
+    },
+    lastVerifiedAt: get.last_verified_at,
     location: {
-      state, stateBasis: get.state_basis || undefined, city: get.city, address: get.address, ...loc,
+      state, stateBasis: get.state_basis || undefined, district: get.district, locality: get.locality, city: get.city, address: get.address, ...loc,
       coordinateSource: get.coordinate_source, coordinateStatus: coordStatus || undefined,
       coordinateVerifiedAt: get.coordinate_verified_at, locationNote,
       entrance: toNumber(get.entrance_lat) !== null && toNumber(get.entrance_lng) !== null

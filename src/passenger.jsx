@@ -151,6 +151,7 @@ function Live({ route, index, lang }) {
 
   useEffect(() => {
     return () => {
+      window.speechSynthesis?.cancel();
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
@@ -317,20 +318,43 @@ function Live({ route, index, lang }) {
 }
 
 function Feedback({ trip, sid, uid, knownStops = [] }) {
+  const draftKey = `maig_feedback_draft_${sid}_${uid}`;
   const [stars, rate] = useState('');
   const [journeyStars, rateJourney] = useState('');
-  const [comment, edit] = useState('');
+  const [comment, edit] = useState(() => {
+    try {
+      return sessionStorage.getItem(draftKey) || '';
+    } catch {
+      return '';
+    }
+  });
   const [stopRatings, setStopRatings] = useState({});
   const [sent, done] = useState(false);
+  const [recorded, setRecorded] = useState(null);
   const [busy, lock] = useState(false);
   const [message, say] = useState('');
   const ref = doc(db, 'departures', sid, 'ratings', uid);
 
   useEffect(() => {
+    try {
+      if (!sent && comment) sessionStorage.setItem(draftKey, comment);
+      else if (!comment) sessionStorage.removeItem(draftKey);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [comment, draftKey, sent]);
+
+  useEffect(() => {
     let alive = true;
     getDocFromServer(ref)
       .then((s) => {
-        if (alive) done(s.exists());
+        if (!alive) return;
+        if (s.exists()) {
+          done(true);
+          setRecorded(s.data());
+        } else {
+          done(false);
+        }
       })
       .catch(() => {});
     return () => {
@@ -373,6 +397,12 @@ function Feedback({ trip, sid, uid, knownStops = [] }) {
         });
       }
       await batch.commit();
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
+      setRecorded({ stars: Number(stars), comment });
       done(true);
     } catch {
       say('Could not submit. Check your connection or reopen this link to check your response.');
@@ -385,7 +415,14 @@ function Feedback({ trip, sid, uid, knownStops = [] }) {
     <section className="feedback-card">
       <h1>Trip complete</h1>
       {sent ? (
-        <p>Thank you. Your feedback has been recorded.</p>
+        <>
+          <p>Thank you. Your feedback has been recorded.</p>
+          {(recorded?.comment || comment) && (
+            <p style={{ whiteSpace: 'pre-wrap' }} data-testid="recorded-feedback-comment">
+              {recorded?.comment ?? comment}
+            </p>
+          )}
+        </>
       ) : expired ? (
         <p>The feedback window has closed.</p>
       ) : (
@@ -499,6 +536,8 @@ function Feedback({ trip, sid, uid, knownStops = [] }) {
   );
 }
 
+const OFFLINE_STALE_LIMIT_MS = 2 * 60 * 1000;
+
 function Passenger() {
   const [view, set] = useState({ status: 'Connecting to your trip' });
   const [lang, setLang] = useState('en');
@@ -509,27 +548,54 @@ function Passenger() {
     let unsubscribe = () => {};
     let interrupted = false;
     let checking = false;
+    let offlineSince = null;
+    let wasHidden = document.hidden;
 
-    async function connect() {
+    function clearToStatus(status) {
+      window.speechSynthesis?.cancel();
+      set({ status });
+    }
+
+    function handleOfflineOrHidden(reason) {
+      if (offlineSince === null) offlineSince = Date.now();
+      if (Date.now() - offlineSince >= OFFLINE_STALE_LIMIT_MS) {
+        clearToStatus('Connection lost. Reopen when online to check your trip.');
+        return;
+      }
+      set((prev) => (prev.status === 'live' ? { ...prev, reconnecting: reason } : { status: 'Waiting for connection' }));
+    }
+
+    async function connect(ev) {
+      const evType = typeof ev === 'string' ? ev : ev?.type;
+      const isReopen = evType === 'pageshow' || evType === 'hashchange' || evType === 'reopen';
+      if (document.hidden) {
+        wasHidden = true;
+        return;
+      }
       const turn = ++generation;
       unsubscribe();
-      set((prev) => (prev.status === 'live' ? { ...prev, reconnecting: 'Connecting to your trip…' } : { status: 'Connecting to your trip' }));
+      if (isReopen) {
+        offlineSince = null;
+        clearToStatus('Connecting to your trip');
+      } else {
+        set((prev) => (prev.status === 'live' ? { ...prev, reconnecting: 'Connecting to your trip…' } : { status: 'Connecting to your trip' }));
+      }
       const current = () => turn === generation;
-      if (document.hidden || !navigator.onLine) {
-        set((prev) => (prev.status === 'live' ? { ...prev, reconnecting: 'Waiting for connection — showing last synced stop.' } : { status: 'Waiting for connection' }));
+      if (!navigator.onLine) {
+        handleOfflineOrHidden('Waiting for connection — showing last synced stop.');
         return;
       }
       try {
         const [path, query] = location.hash.slice(1).split('?');
         const [mode, key, expectedUid] = path.split('/');
         if (!['join', 'trip', 'van'].includes(mode) || !key) {
-          set({ status: 'Ready for next trip' });
+          clearToStatus('Ready for next trip');
           return;
         }
         await auth.authStateReady();
         const user = auth.currentUser || (await signInAnonymously(auth)).user;
         if (expectedUid && expectedUid !== user.uid) {
-          set({ status: 'Open this personal link in the browser you used to join.' });
+          clearToStatus('Open this personal link in the browser you used to join.');
           return;
         }
         let sid = key;
@@ -537,19 +603,19 @@ function Passenger() {
         if (mode === 'join') {
           const inv = await getDocFromServer(doc(db, 'departureInvites', key));
           if (!inv.exists()) {
-            if (current()) set({ status: 'Invitation unavailable or expired.' });
+            if (current()) clearToStatus('Invitation unavailable or expired.');
             return;
           }
           const invData = inv.data();
           if (invData.expiresAt && typeof invData.expiresAt.toMillis === 'function' && Date.now() >= invData.expiresAt.toMillis()) {
-            if (current()) set({ status: 'This invitation link has expired. Ask your driver for a new QR code.' });
+            if (current()) clearToStatus('This invitation link has expired. Ask your driver for a new QR code.');
             return;
           }
           sid = invData.sessionId;
           const member = doc(db, 'departures', sid, 'members', user.uid);
           if (!(await getDocFromServer(member)).exists()) {
             if (invData.ended) {
-              if (current()) set({ status: van ? 'Ready for next trip' : 'Trip ended' });
+              if (current()) clearToStatus(van ? 'Ready for next trip' : 'Trip ended');
               return;
             }
             await setDoc(member, { invite: key, joined: serverTimestamp() });
@@ -568,12 +634,14 @@ function Passenger() {
             if (!current()) return;
             if (snap.metadata.fromCache) {
               routePromise = null;
-              set((prev) => (prev.status === 'live' ? { ...prev, reconnecting: 'Reconnecting…' } : { status: 'Reconnecting' }));
+              handleOfflineOrHidden('Reconnecting…');
               return;
             }
+            offlineSince = null;
             const trip = snap.data();
             if (!trip || trip.status !== 'active') {
               routePromise = null;
+              window.speechSynthesis?.cancel();
               set(
                 trip?.status === 'ended' && !van
                   ? { status: 'ended', trip, sid, uid: user.uid, knownStops: lastStopsRef.current }
@@ -590,15 +658,15 @@ function Passenger() {
               }
             } catch {
               routePromise = null;
-              if (current() && version === seq) set({ status: 'Trip unavailable' });
+              if (current() && version === seq) clearToStatus('Trip unavailable');
             }
           },
           () => {
-            if (current()) set({ status: 'Trip unavailable' });
+            if (current()) clearToStatus('Trip unavailable');
           }
         );
       } catch {
-        if (current()) set({ status: 'Trip unavailable. Check your connection or ask your driver for the current QR code.' });
+        if (current()) clearToStatus('Trip unavailable. Check your connection or ask your driver for the current QR code.');
       }
     }
 
@@ -612,31 +680,50 @@ function Passenger() {
           signal: AbortSignal.timeout(5000)
         });
         if (!response.ok) throw Error('Offline');
+        offlineSince = null;
         if (interrupted) {
           interrupted = false;
-          connect();
+          connect('reopen');
         }
       } catch {
         interrupted = true;
         generation++;
         unsubscribe();
-        set((prev) => (prev.status === 'live' ? { ...prev, reconnecting: 'Waiting for connection — showing last synced stop.' } : { status: 'Waiting for connection' }));
+        handleOfflineOrHidden('Waiting for connection — showing last synced stop.');
       } finally {
         checking = false;
       }
     }
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        wasHidden = true;
+        return;
+      }
+      if (wasHidden) {
+        wasHidden = false;
+        connect('reopen');
+      }
+    };
+
+    const onOnline = () => {
+      offlineSince = null;
+      connect('reopen');
+    };
+
     const timer = setInterval(checkConnection, 15000);
     connect();
-    const events = ['online', 'offline', 'hashchange', 'pageshow'];
+    const events = ['offline', 'hashchange', 'pageshow'];
     events.forEach((e) => window.addEventListener(e, connect));
-    document.addEventListener('visibilitychange', connect);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       clearInterval(timer);
       generation++;
       unsubscribe();
       events.forEach((e) => window.removeEventListener(e, connect));
-      document.removeEventListener('visibilitychange', connect);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 

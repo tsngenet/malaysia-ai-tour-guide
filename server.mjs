@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
-import { INITIAL_TOURS } from './src/data/tours.js';
+import { resolveAiProvider, isGeminiEndpoint } from './ai-provider-config.mjs';
 
 const port = Number(process.env.PORT || 3000);
 const root = join(process.cwd(), 'dist');
@@ -108,8 +108,7 @@ async function generateAiGuideResponse({ question, place, placeId, tourId, langu
     return { answer: cached.answer, cached: true, provider: cached.provider, ttsLang: ttsLangFor(language) };
   }
 
-  const geminiApiKey = process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
-  const customEndpoint = process.env.AI_ENDPOINT;
+  const { geminiApiKey, customEndpoint, customKey, timeoutMs } = resolveAiProvider();
 
   const contextBlock = knowledgeContext
     ? `\n\nApproved Site Knowledge & Driver Observations:\n${knowledgeContext}`
@@ -128,7 +127,7 @@ Instructions:
 - Reply in the passenger's language (${language}; if yue, use natural Cantonese).`;
 
   // 1. Google Gemini REST API
-  if (geminiApiKey && canUseExternalAi() && (!customEndpoint || customEndpoint.includes('googleapis.com'))) {
+  if (geminiApiKey && canUseExternalAi() && (!customEndpoint || isGeminiEndpoint(customEndpoint))) {
     try {
       recordExternalAiCall();
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite')}:generateContent`;
@@ -148,6 +147,8 @@ Instructions:
       };
 
       const resp = await fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
         body: JSON.stringify(payload)
@@ -168,14 +169,16 @@ Instructions:
   }
 
   // 2. Generic OpenAI-compatible endpoint
-  if (customEndpoint && geminiApiKey && canUseExternalAi()) {
+  if (customEndpoint && customKey && !isGeminiEndpoint(customEndpoint) && canUseExternalAi()) {
     try {
       recordExternalAiCall();
       const resp = await fetch(customEndpoint, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${geminiApiKey}`
+          'Authorization': `Bearer ${customKey}`
         },
         body: JSON.stringify({
           model: process.env.AI_MODEL || 'gpt-4o-mini',
@@ -365,6 +368,6 @@ http.createServer(async (req, res) => {
   }
 
   json(res, 404, { error: 'Not found' });
-}).listen(port, '0.0.0.0', () => {
-  console.log(`🇲🇾 Malaysia AI Live Tour Guide running on port ${port}`);
+}).listen(port, '0.0.0.0', function () {
+  console.log(`🇲🇾 Malaysia AI Interactive Guide running on port ${this.address().port}`);
 });

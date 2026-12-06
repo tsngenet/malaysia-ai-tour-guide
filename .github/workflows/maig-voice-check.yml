@@ -1,0 +1,38 @@
+name: MAIG voice connection check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/maig-voice-check.yml']
+permissions: {}
+jobs:
+  verify:
+    if: (github.event_name == 'workflow_dispatch' || github.event.before == '9620cc9e90f7db76da2f1d0517b0fd16999eb852') && github.ref == 'refs/heads/main' && github.repository == 'tsngenet/malaysia-ai-tour-guide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify account without generating audio
+        env:
+          ELEVENLABSOFFICIAL_BASE_URL: https://elevenlabsofficial.com
+          ELEVENLABSOFFICIAL_API_KEY: ${{ secrets.ELEVENLABSOFFICIAL_API_KEY }}
+        shell: python
+        run: |
+          import http.client, json, os, sys
+          key = os.environ.get("ELEVENLABSOFFICIAL_API_KEY")
+          if not key or os.environ.get("ELEVENLABSOFFICIAL_BASE_URL") != "https://elevenlabsofficial.com":
+              sys.exit("Missing voice configuration.")
+          try:
+              conn = http.client.HTTPSConnection("elevenlabsofficial.com", timeout=12)
+              conn.request("GET", "/v1/me", headers={"Authorization": "Bearer " + key})
+              response = conn.getresponse()
+              if response.status != 200:
+                  sys.exit("Voice account check failed.")
+              account = json.loads(response.read(65536))
+              balance = account["credits"]
+              if not ((type(balance) is int and balance >= 0) or (isinstance(balance, str) and balance.lower() == "unlimited")):
+                  sys.exit("Unexpected balance format.")
+              if not account["plan"] or not any(e.get("unlocked") is True for e in account["engines"]):
+                  sys.exit("No enabled voice engine confirmed.")
+          except Exception:
+              sys.exit("Voice account check unavailable.")
+          print("Voice connection, plan, credit format and engine access verified.")

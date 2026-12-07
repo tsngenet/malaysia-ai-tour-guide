@@ -33,8 +33,10 @@ function json(res, status, data) {
  * 3. Graceful Grounded Fallback: Provides reliable answers from vetted knowledge store
  */
 async function generateAiGuideResponse({ question, place, placeId, tourId, language = 'en', knowledgeContext = '' }) {
+  const hcn = process.env.HCNSEC_API_KEY;
+  const customEndpoint = hcn ? 'https://api.hcnsec.cn/v1/chat/completions' : process.env.AI_ENDPOINT;
+  const customKey = hcn || process.env.AI_API_KEY;
   const geminiApiKey = process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
-  const customEndpoint = process.env.AI_ENDPOINT;
 
   const contextBlock = knowledgeContext
     ? `\n\nApproved Site Knowledge & Driver Observations:\n${knowledgeContext}`
@@ -52,7 +54,7 @@ Instructions:
 - Reply in the passenger's language (${language}).`;
 
   // 1. Google Gemini 1.5 Flash / Pro REST API
-  if (geminiApiKey && (!customEndpoint || customEndpoint.includes('googleapis.com'))) {
+  if (geminiApiKey && (!customEndpoint || customEndpoint.startsWith('https://generativelanguage.googleapis.com/'))) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`;
       const payload = {
@@ -87,13 +89,14 @@ Instructions:
   }
 
   // 2. Generic OpenAI-compatible endpoint
-  if (customEndpoint && geminiApiKey) {
+  if (customEndpoint && customKey && !customEndpoint.startsWith('https://generativelanguage.googleapis.com/')) {
     try {
       const resp = await fetch(customEndpoint, {
+        redirect: 'error',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${geminiApiKey}`
+          'Authorization': `Bearer ${customKey}`
         },
         body: JSON.stringify({
           model: process.env.AI_MODEL || 'gpt-4o-mini',

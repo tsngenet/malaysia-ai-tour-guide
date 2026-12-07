@@ -4,6 +4,7 @@ import { signInAnonymously } from 'firebase/auth';
 import { writeBatch, doc, getDocFromServer, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './lib/firebase.js';
 import './passenger.css';
+import { departureGpsReading } from './lib/departureGps.js';
 import { PassengerRouteMap } from './PassengerRouteMap.jsx';
 import { AgencyInbox } from './AgencyInbox.jsx';
 
@@ -29,7 +30,9 @@ const UI_COPY = {
     askPlaceholder: 'Ask about this stop, culture, dress code, or food…',
     askBtn: 'Ask',
     asking: 'Asking…',
-    stopsSummary: 'Journey stops'
+    stopsSummary: 'Journey stops',
+    approaching: (name) => `Approaching ${name}`,
+    arrived: (name) => `Arrived at ${name}`
   },
   ms: {
     stopOf: (a, b) => `Hentian ${a} daripada ${b}`,
@@ -45,7 +48,9 @@ const UI_COPY = {
     askPlaceholder: 'Tanya tentang hentian ini, budaya, etika pakaian atau makanan…',
     askBtn: 'Tanya',
     asking: 'Menjawab…',
-    stopsSummary: 'Senarai hentian perjalanan'
+    stopsSummary: 'Senarai hentian perjalanan',
+    approaching: (name) => `Menghampiri ${name}`,
+    arrived: (name) => `Tiba di ${name}`
   },
   zh: {
     stopOf: (a, b) => `第 ${a} 站 / 共 ${b} 站`,
@@ -61,7 +66,9 @@ const UI_COPY = {
     askPlaceholder: '询问此景点的历史、礼仪或周边美食…',
     askBtn: '提问',
     asking: '思考中…',
-    stopsSummary: '行程站点列表'
+    stopsSummary: '行程站点列表',
+    approaching: (name) => `即将抵达 ${name}`,
+    arrived: (name) => `已抵达 ${name}`
   },
   yue: {
     stopOf: (a, b) => `第 ${a} 站 / 共 ${b} 站`,
@@ -77,7 +84,9 @@ const UI_COPY = {
     askPlaceholder: '問下呢個景點嘅歷史、衣著禮儀或者美食…',
     askBtn: '發問',
     asking: '解答緊…',
-    stopsSummary: '行程站點一覽'
+    stopsSummary: '行程站點一覽',
+    approaching: (name) => `就到 ${name}`,
+    arrived: (name) => `已到達 ${name}`
   }
 };
 
@@ -132,7 +141,7 @@ function Live({ route, index, lang }) {
     setNotice('');
     watchIdRef.current = navigator.geolocation.watchPosition(
       (p) => {
-        setPosition(p.coords);
+        setPosition(p);
         setGpsStatus('active');
         setNotice('');
       },
@@ -171,14 +180,17 @@ function Live({ route, index, lang }) {
   const stopStory = pickLocalizedText(stop, 'stories', 'story', lang);
   const point = stop.coordinates;
 
+  const reading = position && gpsStatus === 'active' ? departureGpsReading(stop, position) : null;
+  const proximity = reading?.arrived ? 'arrived' : reading?.approaching ? 'approaching' : null;
+  const coords = position?.coords;
   let distance = null;
-  if (position && point && Number.isFinite(point.lat) && Number.isFinite(point.lng)) {
+  if (coords && point && Number.isFinite(point.lat) && Number.isFinite(point.lng)) {
     const rad = Math.PI / 180;
     const a =
-      Math.sin(((point.lat - position.latitude) * rad) / 2) ** 2 +
-      Math.cos(position.latitude * rad) *
+      Math.sin(((point.lat - coords.latitude) * rad) / 2) ** 2 +
+      Math.cos(coords.latitude * rad) *
         Math.cos(point.lat * rad) *
-        Math.sin(((point.lng - position.longitude) * rad) / 2) ** 2;
+        Math.sin(((point.lng - coords.longitude) * rad) / 2) ** 2;
     distance = 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
   }
 
@@ -219,7 +231,7 @@ function Live({ route, index, lang }) {
           language: lang,
           knowledgeContext: stopStory
         }),
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(35000)
       });
       if (!resp.ok) throw new Error('Ask endpoint unavailable');
       const data = await resp.json();
@@ -242,6 +254,11 @@ function Live({ route, index, lang }) {
         {route.title} · {copy.stopOf(index + 1, route.stops.length)}
       </p>
       <h1>{stopTitle}</h1>
+      <div role="status">
+        {proximity && <p key={index + ':' + proximity} className="stop-proximity">
+          {copy[proximity](stopTitle)}
+        </p>}
+      </div>
       {stopStory && <p className="stop-story">{stopStory}</p>}
 
       <div className="action-row">
@@ -273,7 +290,7 @@ function Live({ route, index, lang }) {
       <PassengerRouteMap
         stops={localizedStops}
         index={index}
-        userPosition={position}
+        userPosition={coords}
         gpsStatus={gpsStatus}
         onRequestGps={requestGps}
       />
@@ -303,11 +320,11 @@ function Live({ route, index, lang }) {
         )}
       </section>
 
-      <details className="stops-details">
+      <details open className="stops-details">
         <summary>{copy.stopsSummary}</summary>
         <ol>
           {localizedStops.map((s, i) => (
-            <li key={i} className={i === index ? 'stop-active-item' : ''}>
+            <li key={i} aria-current={i === index ? 'step' : undefined} className={i === index ? 'stop-active-item' : ''}>
               {s.title}
             </li>
           ))}
@@ -473,7 +490,7 @@ function Feedback({ trip, sid, uid, knownStops = [] }) {
               </label>
 
               {knownStops.length > 0 && (
-                <details className="stops-details">
+                <details open className="stops-details">
                   <summary>Attraction feedback (optional)</summary>
                   <div className="attraction-feedback-list">
                     {knownStops.map((s, idx) => (

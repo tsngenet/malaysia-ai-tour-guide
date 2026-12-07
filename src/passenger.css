@@ -326,3 +326,21 @@ li {
     width: 100%;
   }
 }
+
+.stop-proximity {
+  background: #fff0dc;
+  border-left: 4px solid #a20e39;
+  color: #532016;
+  font-weight: 700;
+  padding: 0.65rem 0.85rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stop-proximity {
+    animation: stop-highlight 650ms ease-out;
+  }
+
+  @keyframes stop-highlight {
+    from { background: #ffd08a; }
+  }
+}

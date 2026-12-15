@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateJourneyProgress, JOURNEY_STATUS, resolveStopDetails } from '../src/lib/journeyEngine.js';
+import {
+  ARRIVAL_EXIT_MARGIN_METRES,
+  createArrivalState,
+  evaluateJourneyProgress,
+  JOURNEY_STATUS,
+  resolveStopDetails
+} from '../src/lib/journeyEngine.js';
 import { distanceMetres } from '../src/lib/distance.js';
 
 // A stop 500 m north of the origin: trigger radius 500 m, so the immediate
@@ -101,13 +107,69 @@ test('resolveStopDetails falls back to a 500 m radius for custom stops without o
   assert.equal(resolveStopDetails(stop, 'en').triggerRadiusMeters, 500);
 });
 
-// Known gap, tracked rather than hidden: the engine is stateless, so a passenger
-// sitting on the boundary with GPS jitter alternates HERE / APPROACHING and any
-// UI that announces on HERE would announce once per jitter sample. Hysteresis
-// (for example "leave HERE only past radius + 25 m") is not implemented yet.
-test('GPS jitter at the arrival boundary must not re-announce the same arrival', { todo: 'no hysteresis in evaluateJourneyProgress yet' }, () => {
-  const jitter = [149.9, 150.1, 148.9, 152.1, 149.9, 150.1];
-  const statuses = jitter.map((m) => statusAt(m).status);
-  const arrivals = statuses.filter((s) => s === JOURNEY_STATUS.HERE).length;
-  assert.equal(arrivals, 1, `jitter produced ${arrivals} HERE states: ${statuses.join(' -> ')}`);
+// Arrival hysteresis: once inside a stop's immediate radius the HERE state must
+// hold through small GPS jitter at the boundary, clear only on a genuine exit
+// beyond the immediate radius plus a margin, and register again on a genuine
+// return. The state is carried in an arrivalState object (created by
+// createArrivalState) so the engine stays pure when none is passed.
+function statusWithArrivalState(metres, state) {
+  const pos = posAt(metres);
+  return evaluateJourneyProgress({
+    currentPos: pos,
+    stops: [stop500],
+    currentIndex: 0,
+    arrivalState: state
+  }).currentStatus;
+}
+
+// Several consecutive readings inside a stop are ONE arrival.
+function countArrivals(statuses) {
+  return statuses.filter(
+    (s, i) => s === JOURNEY_STATUS.HERE && (i === 0 || statuses[i - 1] !== JOURNEY_STATUS.HERE)
+  ).length;
+}
+
+test('boundary jitter holds HERE: consecutive in-radius readings are one arrival', () => {
+  // The immediate radius is 150 m and the exit margin is 25 m, so a reading as
+  // far as 175 m still holds HERE; past that the exit is genuine.
+  assert.equal(ARRIVAL_EXIT_MARGIN_METRES, 25);
+  const jitter = [149.9, 150.1, 148.9, 152.1, 149.9, 150.1, 174.9, 149.9];
+  const state = createArrivalState();
+  const statuses = jitter.map((m) => statusWithArrivalState(m, state));
+  const arrivals = countArrivals(statuses);
+  assert.equal(arrivals, 1, `jitter produced ${arrivals} arrivals: ${statuses.join(' -> ')}`);
+  assert.equal(statuses[statuses.length - 1], JOURNEY_STATUS.HERE, 'the badge must still read HERE after the jitter');
+});
+
+test('a genuine exit clears HERE and a genuine return registers a second arrival', () => {
+  const state = createArrivalState();
+  // inside, inside, genuine exit past radius + margin, far away, genuine return
+  const walk = [10, 20, 600, 700, 20];
+  const statuses = walk.map((m) => statusWithArrivalState(m, state));
+  assert.equal(statuses[2], JOURNEY_STATUS.UPCOMING, 'a 600 m reading must clear HERE');
+  const arrivals = countArrivals(statuses);
+  assert.equal(arrivals, 2, `expected arrival -> exit -> re-arrival, got ${statuses.join(' -> ')}`);
+});
+
+test('arrival state is scoped to the stop: the next stop starts a fresh arrival', () => {
+  const stops = [customStop('a', ORIGIN.lat, ORIGIN.lng, 500), customStop('b', ORIGIN.lat + 0.02, ORIGIN.lng, 500)];
+  const state = createArrivalState();
+  const arrivedA = evaluateJourneyProgress({ currentPos: posAt(20), stops, currentIndex: 0, arrivalState: state });
+  assert.equal(arrivedA.currentStatus, JOURNEY_STATUS.HERE);
+  // 155.1 m from stop b is just outside b's immediate radius (150 m): without
+  // per-stop state the held HERE from stop a would leak into this reading.
+  const justOutsideB = { lat: ORIGIN.lat + 0.02 + 155.1 / M_PER_DEG_LAT, lng: ORIGIN.lng };
+  const atB = evaluateJourneyProgress({ currentPos: justOutsideB, stops, currentIndex: 1, arrivalState: state });
+  assert.equal(atB.currentStop.stopId, 'b');
+  assert.equal(atB.currentStatus, JOURNEY_STATUS.APPROACHING, `stale HERE leaked into the next stop: ${atB.currentStatus}`);
+});
+
+test('a fresh arrivalState (tour change) forgets the previous journey', () => {
+  const state = createArrivalState();
+  statusWithArrivalState(10, state);
+  assert.equal(state.here, true, 'the fixture did not arrive first');
+  assert.equal(state.stopId, 's1');
+  const fresh = createArrivalState();
+  assert.equal(fresh.here, false);
+  assert.equal(fresh.stopId, null);
 });

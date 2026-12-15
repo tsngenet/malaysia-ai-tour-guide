@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TOURS, DEFAULT_TOUR_ID, getTourById, getToursStore, fetchTourByIdOrCodeAsync } from './data/tours.js';
-import { evaluateJourneyProgress, JOURNEY_STATUS } from './lib/journeyEngine.js';
+import { createArrivalState, evaluateJourneyProgress, JOURNEY_STATUS } from './lib/journeyEngine.js';
 import { getTranslation } from './lib/i18n.js';
 import { LandingPage } from './components/LandingPage.jsx';
 import { WelcomeScreen } from './components/WelcomeScreen.jsx';
@@ -260,16 +260,24 @@ function App() {
     };
   }, [watchId]);
 
-  // Evaluate Journey State using Haversine & Configurable Trigger Radii
+  // Evaluate Journey State using Haversine & Configurable Trigger Radii.
+  // arrivalStateRef carries the hysteresis for the current journey: it resets
+  // automatically when the active stop changes, and a fresh object is created
+  // whenever the tour changes so a held HERE never leaks across journeys.
+  const arrivalStateRef = React.useRef(createArrivalState());
+  useEffect(() => {
+    arrivalStateRef.current = createArrivalState();
+  }, [activeTour.id]);
   const journeyState = useMemo(() => {
     return evaluateJourneyProgress({
       currentPos: pos,
       stops: activeTour.stops,
       currentIndex: currentStopIndex,
       visitedIds: visitedStopIds,
-      lang: language
+      lang: language,
+      arrivalState: arrivalStateRef.current
     });
-  }, [pos, activeTour.stops, currentStopIndex, visitedStopIds, language]);
+  }, [pos, activeTour.stops, activeTour.id, currentStopIndex, visitedStopIds, language]);
 
   // Start Location Watcher
   function startLocationTracking() {

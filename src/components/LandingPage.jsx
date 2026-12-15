@@ -56,7 +56,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
           
           <h1 className="landing-hero-heading">
             MALAYSIA<br />
-            <span className="brand-red-highlight">AI TOUR GUIDE</span>
+            <span className="brand-red-highlight">AI INTERACTIVE GUIDE</span>
           </h1>
 
           <p className="landing-hero-tagline">

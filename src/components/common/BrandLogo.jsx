@@ -16,7 +16,7 @@ export function BrandLogo({ variant = 'header', onClick, className = '' }) {
       <IconBrandMark size={isFull ? 56 : isHero ? 48 : 34} />
       <div className="brand-text-block">
         <span className="brand-title">MALAYSIA</span>
-        <span className="brand-subtitle">AI TOUR GUIDE</span>
+        <span className="brand-subtitle">AI INTERACTIVE GUIDE</span>
         {isFull && <span className="brand-tagline">Your journey. More understanding.</span>}
       </div>
     </div>

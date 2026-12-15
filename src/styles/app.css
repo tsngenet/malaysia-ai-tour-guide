@@ -1659,7 +1659,7 @@ h1, h2, h3, h4, p {
 }
 
 .btn-header-cta {
-  height: 40px;
+  height: 44px;
   background-color: var(--primary-red);
   color: #FFFFFF;
   border-radius: var(--radius-pill);
@@ -1711,7 +1711,7 @@ h1, h2, h3, h4, p {
 
 .landing-hero-sub-promise {
   font-size: 14px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   margin-bottom: 24px;
 }
 
@@ -1858,6 +1858,10 @@ h1, h2, h3, h4, p {
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 8px;
 }
 
 /* ================= LOCATION PROMPT MODAL ================= */

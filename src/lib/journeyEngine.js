@@ -19,6 +19,21 @@ export const JOURNEY_STATUS = {
 };
 
 /**
+ * How far beyond the immediate radius a reading may drift while the HERE state
+ * is held. Absorbs GPS jitter at the arrival boundary; a genuine exit clears.
+ */
+export const ARRIVAL_EXIT_MARGIN_METRES = 25;
+
+/**
+ * Creates the mutable arrival state passed to evaluateJourneyProgress.
+ * Scoped to one journey: create a fresh state per tour and the engine resets
+ * it per stop. Callers may omit it; the engine then stays stateless.
+ */
+export function createArrivalState() {
+  return { stopId: null, here: false };
+}
+
+/**
  * Resolves stop details combining custom tour stop data with the Attraction Library
  */
 export function resolveStopDetails(stop, lang = 'en') {
@@ -80,7 +95,7 @@ export function resolveStopDetails(stop, lang = 'en') {
  * Calculates current stop status and distances for the active tour.
  * Given GPS position (lat, lng), stops array, currentIndex, and visitedStopIds set.
  */
-export function evaluateJourneyProgress({ currentPos, stops, currentIndex = 0, visitedIds = new Set(), lang = 'en' }) {
+export function evaluateJourneyProgress({ currentPos, stops, currentIndex = 0, visitedIds = new Set(), lang = 'en', arrivalState = null }) {
   if (!stops || stops.length === 0) {
     return {
       currentStop: null,
@@ -131,14 +146,36 @@ export function evaluateJourneyProgress({ currentPos, stops, currentIndex = 0, v
 
   const active = resolvedList[currentIndex];
   let status = JOURNEY_STATUS.UPCOMING;
+  const immediateRadius = Math.min(150, (active.triggerRadiusMeters || 500) * 0.4);
+
+  // Arrival hysteresis: the state resets automatically when the active stop
+  // changes (advance to next stop, tour change with a fresh state object), so
+  // a held HERE never leaks into another stop.
+  if (arrivalState && arrivalState.stopId !== active.stopId) {
+    arrivalState.stopId = active.stopId;
+    arrivalState.here = false;
+  }
+  let holdHere = false;
+  if (arrivalState && arrivalState.here && arrivalState.stopId === active.stopId) {
+    if (
+      active.distanceMeters !== null &&
+      active.distanceMeters <= immediateRadius + ARRIVAL_EXIT_MARGIN_METRES
+    ) {
+      holdHere = true;
+    } else {
+      // A genuine exit beyond the arrival radius plus margin clears the state;
+      // a genuine return re-registers on the next in-radius reading.
+      arrivalState.here = false;
+    }
+  }
 
   if (active.distanceMeters !== null) {
-    const radius = active.triggerRadiusMeters || 500;
-    const immediateRadius = Math.min(150, radius * 0.4);
-
     if (active.distanceMeters <= immediateRadius) {
+      if (arrivalState) arrivalState.here = true;
       status = JOURNEY_STATUS.HERE;
-    } else if (active.distanceMeters <= radius) {
+    } else if (holdHere) {
+      status = JOURNEY_STATUS.HERE;
+    } else if (active.distanceMeters <= active.triggerRadiusMeters) {
       status = JOURNEY_STATUS.APPROACHING;
     } else {
       status = JOURNEY_STATUS.UPCOMING;

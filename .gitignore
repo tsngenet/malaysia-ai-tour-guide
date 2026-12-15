@@ -20,3 +20,8 @@ ui-debug.log*
 audit_screenshots/
 audit_results.json
 firebase-export*
+MAIG-full-backup.tar.gz
+backup-parts/
+.qa/pw-browsers/
+.qa/clone/
+.qa/probe-*.mjs

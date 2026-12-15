@@ -43,9 +43,10 @@ main {
   min-width: 8.5rem;
   min-height: 44px;
   margin: 0;
-  padding: 0.45rem 0.65rem;
+  padding: 0.45rem 2.1rem 0.45rem 0.65rem;
   font-size: 0.92rem;
-  background: #fff;
+  background-color: #fff;
+  background-position: right 0.6rem center;
   color: #26251f;
 }
 
@@ -91,6 +92,29 @@ input {
   padding: 0.65rem 0.85rem;
   border: 1px solid #998f84;
   min-height: 44px;
+  color: #26251f;
+  background-color: #fff;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.35rem;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2398143a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3.5 6l4.5 4.5L12.5 6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 0.85rem;
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+input:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 3px solid #98143a;
+  outline-offset: 2px;
 }
 
 button {
@@ -172,7 +196,7 @@ a {
   border: 1px solid #bfb6a7;
   padding: 0.45rem 0.65rem;
   font-size: 0.88rem;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .map-zoom-group {
@@ -183,18 +207,20 @@ a {
 }
 
 .map-zoom-btn {
-  min-width: 40px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0.35rem 0.55rem;
 }
 
 .map-zoom-select {
   width: auto;
   min-width: 5.5rem;
-  min-height: 40px;
+  min-height: 44px;
   margin: 0;
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 2rem 0.35rem 0.5rem;
   font-size: 0.88rem;
-  background: #fff;
+  background-color: #fff;
+  background-position: right 0.5rem center;
 }
 
 .passenger-map-canvas {
@@ -271,6 +297,30 @@ a {
 summary {
   cursor: pointer;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-right: 2px solid #98143a;
+  border-bottom: 2px solid #98143a;
+  transform: rotate(-45deg);
+  transition: transform 160ms ease-out;
+  flex: 0 0 auto;
+}
+
+.stops-details[open] > summary::before {
+  transform: rotate(45deg);
 }
 
 li {

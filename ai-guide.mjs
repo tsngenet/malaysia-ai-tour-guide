@@ -63,10 +63,11 @@ function setCachedAi(key, value) {
  * 3. Graceful Grounded Fallback: Provides reliable answers from vetted knowledge store
  */
 export async function generateAiGuideResponse({ question, place, placeId, tourId, language = 'en', knowledgeContext = '' }, env) {
+  const startedAt = Date.now();
   const cacheKey = `${language}::${String(place || '').toLowerCase()}::${question.toLowerCase()}::${String(knowledgeContext).slice(0, 120)}`;
   const cached = getCachedAi(cacheKey);
   if (cached) {
-    return { answer: cached.answer, cached: true, provider: cached.provider, ttsLang: ttsLangFor(language) };
+    return { answer: cached.answer, cached: true, provider: cached.provider, ttsLang: ttsLangFor(language), elapsedMs: 0 };
   }
 
   const { geminiApiKey, customEndpoint, customKey, timeoutMs } = resolveAiProvider(env);
@@ -121,7 +122,7 @@ Instructions:
         if (candidate) {
           const answer = candidate.trim();
           setCachedAi(cacheKey, { answer, provider: 'gemini' });
-          return { answer, cached: false, provider: 'gemini', ttsLang: ttsLangFor(language) };
+          return { answer, cached: false, provider: 'gemini', ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
         }
       }
     } catch (err) {
@@ -156,7 +157,7 @@ Instructions:
         if (candidate) {
           const answer = candidate.trim();
           setCachedAi(cacheKey, { answer, provider: 'custom' });
-          return { answer, cached: false, provider: 'custom', ttsLang: ttsLangFor(language) };
+          return { answer, cached: false, provider: 'custom', ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
         }
       }
     } catch (err) {
@@ -167,7 +168,7 @@ Instructions:
   // 3. Grounded Fallback: Reliable local knowledge matching
   const fallbackAnswer = generateGroundedFallbackResponse(question, place, language, knowledgeContext);
   setCachedAi(cacheKey, { answer: fallbackAnswer, provider: 'local-fallback' });
-  return { answer: fallbackAnswer, cached: false, provider: 'local-fallback', ttsLang: ttsLangFor(language) };
+  return { answer: fallbackAnswer, cached: false, provider: 'local-fallback', ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
 }
 
 function generateGroundedFallbackResponse(question, place, lang, knowledgeContext = '') {

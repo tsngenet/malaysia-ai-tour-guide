@@ -19,7 +19,7 @@ export function DriverWorkspace({onBack,onTours,onCatalogue}){
  useEffect(()=>onDriverAuthStateChanged(setSession),[]);
  async function signIn(e){e.preventDefault();setBusy(true);setError('');try{await loginDriver(email.trim(),password);setPassword('');}catch{setError('Sign-in failed. Check your account or use the planner registration / reset options.');}finally{setBusy(false)}}
  if(session===undefined)return <div className="collector-login">Checking driver account...</div>;
- if(!session)return <div className="collector-login"><span className="operator-badge">MALAYSIA AI TOUR GUIDE</span><h1>Driver workspace</h1><p>Sign in to collect private places and journeys.</p><form onSubmit={signIn}><label>Email<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>{error&&<p role="alert">{error}</p>}<button className="btn-primary" disabled={busy}>Sign in</button></form><button className="btn-secondary" onClick={onTours}>Open planner / registration</button><button className="btn-subtle" onClick={onBack}>Passenger home</button></div>;
+ if(!session)return <div className="collector-login"><span className="operator-badge">MALAYSIA AI INTERACTIVE GUIDE</span><h1>Driver workspace</h1><p>Sign in to collect private places and journeys.</p><form onSubmit={signIn}><label>Email<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>{error&&<p role="alert">{error}</p>}<button className="btn-primary" disabled={busy}>Sign in</button></form><button className="btn-secondary" onClick={onTours}>Open planner / registration</button><button className="btn-subtle" onClick={onBack}>Passenger home</button></div>;
  return <Collector key={session.uid} session={session} onBack={onBack} onTours={onTours} onCatalogue={onCatalogue}/>;
 }
 function PhotoThumb({uid,photo}) {
@@ -86,7 +86,7 @@ function Collector({session,onBack,onTours,onCatalogue}){
  if(!state)return <div className="collector-login"><h2>Opening private records...</h2>{error&&<p role="alert">{error}</p>}<button onClick={onBack}>Back</button></div>;
 
  return <div className="collector-shell">
- <header className="collector-head"><div><span>MY TOUR GUIDE</span><h1>{tab==='map'?'My map':tab==='places'?'My places':tab==='track'?'Journey tracker':tab==='tours'?'Tours':'Settings'}</h1></div><span className="collector-economy">Economy mode</span></header>
+ <header className="collector-head"><div><span>MALAYSIA AI INTERACTIVE GUIDE</span><h1>{tab==='map'?'My map':tab==='places'?'My places':tab==='track'?'Journey tracker':tab==='tours'?'Tours':'Settings'}</h1></div><span className="collector-economy">Economy mode</span></header>
  <div className="collector-body">
  {error&&!form&&<p className="recorder-error" role="alert">{error}</p>}{notice&&<p className="collector-notice" role="status">{notice}</p>}
  <section hidden={tab!=='map'} className="collector-map-tab">

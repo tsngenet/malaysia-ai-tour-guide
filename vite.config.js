@@ -80,6 +80,10 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
     plugins: [seoForBuildMode(env, mode)],
+    server: {
+      host: true,
+      allowedHosts: true
+    },
     build: {
       rollupOptions: {
         input: { main: 'index.html', passenger: 'passenger.html' },

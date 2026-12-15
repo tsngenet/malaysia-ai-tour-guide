@@ -1,5 +1,22 @@
 import { checkRateLimit, generateAiGuideResponse } from '../../ai-guide.mjs';
 
+// Workers isolates are ephemeral: the in-memory cache in ai-guide.mjs only helps
+// requests landing on the same isolate. Mirror successful answers in the
+// Cloudflare edge cache so repeated questions do not re-pay the provider timeout.
+const EDGE_CACHE_TTL = 30 * 60;
+
+function edgeCacheKey(body) {
+  const hash = JSON.stringify({
+    q: (body.question || '').toLowerCase(),
+    place: body.place || '',
+    lang: body.language || 'en',
+    kc: String(body.knowledgeContext || '').slice(0, 120)
+  });
+  return new Request(`https://maig-edge-cache.internal/api/ask?${encodeURIComponent(hash)}`, {
+    method: 'GET'
+  });
+}
+
 export async function onRequestPost({ request, env }) {
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
   if (!checkRateLimit(clientIp, env)) {
@@ -32,6 +49,21 @@ export async function onRequestPost({ request, env }) {
     return Response.json({ error: 'Question is required' }, { status: 400 });
   }
 
+  const hasEdgeCache = typeof caches !== 'undefined' && typeof caches.default !== 'undefined';
+  if (hasEdgeCache) {
+    try {
+      const hit = await caches.default.match(edgeCacheKey(body));
+      if (hit) {
+        const cachedAnswer = await hit.json();
+        return Response.json({ ...cachedAnswer, cached: true, edgeCached: true }, {
+          headers: { 'Cache-Control': 'no-store' }
+        });
+      }
+    } catch {
+      // Edge cache is an optimization; never fail the request on it.
+    }
+  }
+
   try {
     const answer = await generateAiGuideResponse({
       question,
@@ -39,6 +71,28 @@ export async function onRequestPost({ request, env }) {
       language: typeof body.language === 'string' ? body.language : 'en',
       knowledgeContext: typeof body.knowledgeContext === 'string' ? body.knowledgeContext : ''
     }, env);
+
+    // Redacted diagnostic: provider outcome and duration only, never key values.
+    console.log(JSON.stringify({
+      evt: 'maig_ai',
+      provider: answer.provider,
+      cached: answer.cached === true,
+      ms: answer.elapsedMs
+    }));
+
+    if (answer.provider !== 'local-fallback' && hasEdgeCache) {
+      try {
+        await caches.default.put(edgeCacheKey(body), new Response(JSON.stringify(answer), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': `private, max-age=${EDGE_CACHE_TTL}`
+          }
+        }));
+      } catch {
+        // Ignore edge-cache write failures.
+      }
+    }
+
     return Response.json(answer, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('MAIG AI request failed', error.name);

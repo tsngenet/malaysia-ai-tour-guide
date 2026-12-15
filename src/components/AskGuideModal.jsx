@@ -96,7 +96,10 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         if (data.answer) {
-          setAnswerSource('server');
+          // A worker that has no provider key (or whose provider call failed)
+          // answers from its own grounded knowledge. Label it as prepared notes
+          // so the passenger never sees it presented as a live AI response.
+          setAnswerSource(data.provider === 'local-fallback' ? 'prepared' : 'server');
           setAnswer(data.answer);
           return;
         }

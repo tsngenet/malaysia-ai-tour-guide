@@ -4,7 +4,7 @@
  * Run: npm run test:e2e:poi
  */
 import http from 'node:http';
-import { readFileSync, existsSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { execSync } from 'node:child_process';
@@ -26,14 +26,24 @@ const server = http.createServer((req, res) => {
   if (!existsSync(p) || statSync(p).isDirectory()) p = join(DIST, 'index.html');
   res.writeHead(200, { 'Content-Type': MIME[extname(p)] || 'application/octet-stream' });
   res.end(readFileSync(p));
-}).listen(PORT);
+}).listen(PORT, '127.0.0.1');
+server.on('error', (e) => {
+  // A foreign server on this port would answer the browser with a stale build,
+  // so the run must stop instead of silently testing someone else's bundle.
+  console.error(`Cannot serve the fresh build on port ${PORT}: ${e.code}. Stop the process holding that port and rerun.`);
+  process.exit(1);
+});
 
 let pass = 0; let fail = 0;
 const t = async (name, fn) => {
   try { await fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail++; console.error(`  ✗ ${name}\n    ${e.message.split('\n')[0]}`); }
 };
 
-const exe = ['/usr/local/bin/google-chrome', '/usr/bin/google-chrome'].find(existsSync);
+const store = process.env.PLAYWRIGHT_BROWSERS_PATH;
+const storeChrome = store && existsSync(store)
+  ? readdirSync(store).filter(d => d.startsWith('chromium-')).sort().reverse().map(d => join(store, d, 'chrome-linux64', 'chrome'))
+  : [];
+const exe = [process.env.CHROME_PATH, '/usr/local/bin/google-chrome', '/usr/bin/google-chrome', ...storeChrome].filter(Boolean).find(existsSync);
 const browser = await chromium.launch(process.platform==='win32'?{channel:'chrome',headless:true}:{ executablePath: exe, args: ['--no-sandbox'] });
 const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const ctx = await browser.newContext(phone);

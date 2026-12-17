@@ -1,0 +1,12 @@
+name = "maig-live-staging"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[durable_objects]
+bindings = [
+  { name = "LIVE_SESSIONS", class_name = "LiveSession" }
+]
+
+[[migrations]]
+tag = "live-v1"
+new_sqlite_classes = ["LiveSession"]

@@ -25,6 +25,12 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
   const usedMicRef = useRef(false);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
+  const historyRef = useRef([]);
+  const sessionIdRef = useRef(`ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+
+  useEffect(() => {
+    historyRef.current = [];
+  }, [currentStop?.placeId]);
 
   useEffect(() => {
     return () => {
@@ -145,8 +151,9 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
     }
     setMicState('idle');
   }
-  // Firebase Hosting is static; only contact a guide API after a real backend is configured.
-  const hasLiveGuideApi = import.meta.env.VITE_GUIDE_API_ENABLED === 'true';
+  // Enabled by default so Cloudflare Pages Functions serve live AI; static
+  // hosting is detected safely by the JSON content-type check and falls back.
+  const hasLiveGuideApi = import.meta.env.VITE_GUIDE_API_ENABLED !== 'false';
 
   const t = (k) => getTranslation(language, k);
 
@@ -230,7 +237,9 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
           knowledgeContext,
           currentStop: currentStop?.name || null,
           itinerary,
-          location: locationContext
+          location: locationContext,
+          history: historyRef.current.slice(-10),
+          sessionId: sessionIdRef.current
         })
       });
 
@@ -241,6 +250,11 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
           // A worker that has no provider key (or whose provider call failed)
           // answers from its own grounded knowledge. Label it as prepared notes
           // so the passenger never sees it presented as a live AI response.
+          historyRef.current = [
+            ...historyRef.current,
+            { role: 'user', content: query },
+            { role: 'assistant', content: data.answer }
+          ].slice(-12);
           deliverAnswer(data.answer, data.provider === 'local-fallback' ? 'prepared' : 'server');
           return;
         }

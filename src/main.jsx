@@ -257,7 +257,27 @@ function App() {
   // Register service worker for offline / PWA support
   useEffect(() => {
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloaded) return;
+        const recording = document.querySelector('[data-recording="true"]');
+        if (recording) return;
+        reloaded = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register('/sw.js').then((reg) => {
+        const activateWaiting = (worker) => {
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        };
+        if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        reg.addEventListener('updatefound', () => activateWaiting(reg.installing));
+      }).catch(() => {});
     }
   }, []);
 

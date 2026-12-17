@@ -600,8 +600,11 @@ function Passenger() {
           return;
         }
         let sid = key;
+        let inviteToken = '';
         const van = mode === 'van' || query === 'display=van';
         if (mode === 'join') {
+          inviteToken = key;
+          try { sessionStorage.setItem(`maig_invite_${key}`, key); } catch { /* ignore */ }
           const inv = await getDocFromServer(doc(db, 'departureInvites', key));
           if (!inv.exists()) {
             if (current()) clearToStatus('Invitation unavailable or expired.');
@@ -613,6 +616,7 @@ function Passenger() {
             return;
           }
           sid = invData.sessionId;
+          try { sessionStorage.setItem(`maig_invite_session_${sid}`, inviteToken); } catch { /* ignore */ }
           const member = doc(db, 'departures', sid, 'members', user.uid);
           if (!(await getDocFromServer(member)).exists()) {
             if (invData.ended) {
@@ -623,6 +627,9 @@ function Passenger() {
           }
           if (!current()) return;
           history.replaceState(null, '', '#' + (van ? 'van' : 'trip') + '/' + sid + '/' + user.uid);
+        }
+        if (!inviteToken) {
+          try { inviteToken = sessionStorage.getItem(`maig_invite_session_${sid}`) || ''; } catch { inviteToken = ''; }
         }
         if (!current()) return;
         let routePromise;
@@ -653,13 +660,27 @@ function Passenger() {
             try {
               routePromise ??= getDocFromServer(doc(db, 'departures', sid, 'route', 'snapshot')).then((s) => s.data());
               const route = await routePromise;
-              if (route?.stops) lastStopsRef.current = route.stops.map((s) => ({ title: s.title }));
+              if (route?.stops) {
+                lastStopsRef.current = route.stops.map((s) => ({ title: s.title }));
+                try {
+                  localStorage.setItem(`maig_route_${sid}`, JSON.stringify({ route, savedAt: Date.now() }));
+                  if (inviteToken) localStorage.setItem(`maig_invite_map_${inviteToken}`, JSON.stringify({ sid, savedAt: Date.now() }));
+                } catch { /* storage full or disabled */ }
+              }
               if (current() && version === seq && route) {
-                set({ status: 'live', route, index: trip.index, reconnecting: '', sid, uid: user.uid });
+                set({ status: 'live', route, index: trip.index, reconnecting: '', sid, uid: user.uid, inviteToken });
               }
             } catch {
               routePromise = null;
-              if (current() && version === seq) clearToStatus('Trip unavailable');
+              let cachedRoute = null;
+              try {
+                const saved = JSON.parse(localStorage.getItem(`maig_route_${sid}`) || 'null');
+                if (saved?.route?.stops) cachedRoute = saved.route;
+              } catch { cachedRoute = null; }
+              if (current() && version === seq) {
+                if (cachedRoute) set({ status: 'live', route: cachedRoute, index: trip.index ?? 0, reconnecting: 'Offline — showing saved itinerary', sid, uid: user.uid, inviteToken });
+                else clearToStatus('Trip unavailable');
+              }
             }
           },
           () => {
@@ -667,7 +688,22 @@ function Passenger() {
           }
         );
       } catch {
-        if (current()) clearToStatus('Trip unavailable. Check your connection or ask your driver for the current QR code.');
+        if (!current()) return;
+        let restored = false;
+        try {
+          let cachedSid = sid;
+          if (mode === 'join') {
+            const map = JSON.parse(localStorage.getItem(`maig_invite_map_${key}`) || 'null');
+            if (map?.sid) cachedSid = map.sid;
+          }
+          const saved = JSON.parse(localStorage.getItem(`maig_route_${cachedSid}`) || 'null');
+          if (saved?.route?.stops) {
+            lastStopsRef.current = saved.route.stops.map((s) => ({ title: s.title }));
+            set({ status: 'live', route: saved.route, index: 0, reconnecting: 'Offline — showing saved itinerary', sid: cachedSid, uid: user.uid, inviteToken });
+            restored = true;
+          }
+        } catch { restored = false; }
+        if (!restored) clearToStatus('Trip unavailable. Check your connection or ask your driver for the current QR code.');
       }
     }
 
@@ -752,7 +788,7 @@ function Passenger() {
               {view.reconnecting}
             </div>
           )}
-          <PassengerLive route={view.route} index={view.index} lang={lang} sid={view.sid} uid={view.uid} />
+          <PassengerLive route={view.route} index={view.index} lang={lang} sid={view.sid} uid={view.uid} inviteToken={view.inviteToken} />
         </>
       ) : view.status === 'ended' ? (
         <Feedback {...view} />

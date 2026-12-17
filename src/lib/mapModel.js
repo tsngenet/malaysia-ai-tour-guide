@@ -125,6 +125,52 @@ export function normalizeStops(stops, resolveAttraction) {
   });
 }
 
+export function distanceMetersBetween(a, b) {
+  if (!a || !b) return null;
+  const lat1 = Number(a.lat ?? a.latitude);
+  const lng1 = Number(a.lng ?? a.longitude);
+  const lat2 = Number(b.lat ?? b.latitude);
+  const lng2 = Number(b.lng ?? b.longitude);
+  if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return null;
+  return haversineMeters({ lat: lat1, lng: lng1 }, { lat: lat2, lng: lng2 });
+}
+
+export function estimateEtaSeconds({ distanceMeters, speedMps = 0, fallbackMps = 0 } = {}) {
+  if (!Number.isFinite(distanceMeters) || distanceMeters < 0) return null;
+  const speed = Number.isFinite(speedMps) && speedMps > 0 ? speedMps : fallbackMps;
+  if (!Number.isFinite(speed) || speed <= 0) return null;
+  return Math.round(distanceMeters / speed);
+}
+
+export function formatEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  if (seconds < 60) return '<1 min';
+  const minutes = Math.round(seconds / 60);
+  if (minutes >= 60) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m ? `${h} h ${m} min` : `${h} h`;
+  }
+  return `${minutes} min`;
+}
+
+export function formatRouteDistanceLabel(meters, isRoadRoute) {
+  const prefix = isRoadRoute ? 'Road route' : 'Direct fallback line';
+  if (!Number.isFinite(meters) || meters <= 0) return prefix;
+  if (meters < 1000) return `${prefix} · ${Math.round(meters)} m`;
+  return `${prefix} · ${(meters / 1000).toFixed(1)} km`;
+}
+
+export function polylineLengthMeters(coords) {
+  if (!Array.isArray(coords) || coords.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < coords.length; i += 1) {
+    const d = haversineMeters(coords[i - 1], coords[i]);
+    if (Number.isFinite(d)) total += d;
+  }
+  return total;
+}
+
 export function haversineMeters(a, b) {
   const p = toCoordinate(a);
   const q = toCoordinate(b);

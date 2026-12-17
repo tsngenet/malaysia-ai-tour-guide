@@ -7,6 +7,7 @@ import {
   ARRIVAL_EXIT_MARGIN_METRES
 } from './lib/journeyEngine.js';
 import { subscribeDriverVehicle } from './lib/liveVehicle.js';
+import { distanceMetersBetween, estimateEtaSeconds, formatEta } from './lib/mapModel.js';
 import {
   createSpeechRecognition,
   isSpeechRecognitionSupported,
@@ -208,7 +209,7 @@ function engineStopId(stop, i) {
   return String(stop?.id ?? stop?.stopId ?? `stop-${i + 1}`);
 }
 
-export function PassengerLive({ route, index, lang, sid, uid }) {
+export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }) {
   const copy = LIVE_COPY[lang] || LIVE_COPY.en;
   const [position, setPosition] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('idle');
@@ -222,6 +223,8 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
   const [micState, setMicState] = useState('idle');
   const [answerSpeaking, setAnswerSpeaking] = useState(false);
   const [voiceMode, setVoiceMode] = useState(null);
+  const askHistoryRef = useRef([]);
+  const askSessionIdRef = useRef(`passenger-${String(sid || 'local')}-${Date.now().toString(36)}`);
   const [vehicle, setVehicle] = useState(null);
   const [vehicleError, setVehicleError] = useState(null);
   const [localIndex, setLocalIndex] = useState(index);
@@ -234,6 +237,9 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
   const recognitionRef = useRef(null);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
+  const storyAudioRef = useRef(null);
+  const storyAudioUrlRef = useRef(null);
+  const narrationRunRef = useRef(0);
   const usedMicRef = useRef(false);
   const arrivalStateRef = useRef(null);
   if (!arrivalStateRef.current) arrivalStateRef.current = createArrivalState();
@@ -309,6 +315,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
     if (!sid) return undefined;
     setVehicleError(null);
     return subscribeDriverVehicle(sid, {
+      token: inviteToken,
       onVehicle: (data) => {
         setVehicle(data);
         setVehicleError(null);
@@ -336,6 +343,15 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
         }
       }
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      narrationRunRef.current += 1;
+      if (storyAudioRef.current) {
+        try { storyAudioRef.current.pause(); } catch { /* ignore */ }
+        storyAudioRef.current = null;
+      }
+      if (storyAudioUrlRef.current) {
+        URL.revokeObjectURL(storyAudioUrlRef.current);
+        storyAudioUrlRef.current = null;
+      }
       try {
         recognitionRef.current?.abort?.();
       } catch {
@@ -351,8 +367,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
   useEffect(() => {
     stopSpeaking();
     stopAnswerAudio();
-    setSpeakingStop(false);
-    setPaused(false);
+    stopStoryAudio();
     setAnswer('');
     setAnswerSource(null);
     setVoiceMode(null);
@@ -377,15 +392,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
       announcedRef.current.add(stopId);
       setArrivalBanner(copy.arrivedAt(targetTitle));
       if (autoNarration && targetStory) {
-        stopSpeaking();
-        const ok = speakText(targetStory, lang, {
-          onEnd: () => {
-            setSpeakingStop(false);
-            setPaused(false);
-          }
-        });
-        setSpeakingStop(ok);
-        setPaused(false);
+        speakStory(targetStory);
       }
     }
     const immediateRadius = Math.min(150, (info.triggerRadiusMeters || 500) * 0.4);
@@ -423,6 +430,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
   async function speakAnswerText(text) {
     if (!text) return;
     stopSpeaking();
+    stopStoryAudio();
     stopAnswerAudio();
     setAnswerSpeaking(true);
     const server = await fetchServerSpeech(text, lang);
@@ -469,37 +477,106 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
   const point = stop.coordinates;
 
   let distance = null;
-  if (position && point && Number.isFinite(point.lat) && Number.isFinite(point.lng)) {
-    const rad = Math.PI / 180;
-    const a =
-      Math.sin(((point.lat - position.latitude) * rad) / 2) ** 2 +
-      Math.cos(position.latitude * rad) *
-        Math.cos(point.lat * rad) *
-        Math.sin(((point.lng - position.longitude) * rad) / 2) ** 2;
-    distance = 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
+  if (position && point) {
+    const meters = distanceMetersBetween({ lat: position.latitude, lng: position.longitude }, point);
+    if (meters !== null) distance = meters / 1000;
+  }
+  const etaSeconds = distance !== null
+    ? estimateEtaSeconds({ distanceMeters: distance * 1000, speedMps: Number(vehicle?.speed) || 0 })
+    : null;
+  const etaLabel = etaSeconds !== null ? formatEta(etaSeconds) : '';
+
+  function stopStoryAudio() {
+    narrationRunRef.current += 1;
+    stopSpeaking();
+    if (storyAudioRef.current) {
+      try { storyAudioRef.current.pause(); } catch { /* ignore */ }
+      storyAudioRef.current = null;
+    }
+    if (storyAudioUrlRef.current) {
+      URL.revokeObjectURL(storyAudioUrlRef.current);
+      storyAudioUrlRef.current = null;
+    }
+    setSpeakingStop(false);
+    setPaused(false);
+  }
+
+  async function speakStory(text) {
+    if (!text) return;
+    stopAnswerAudio();
+    stopStoryAudio();
+    const run = narrationRunRef.current;
+    setSpeakingStop(true);
+    setPaused(false);
+    const server = await fetchServerSpeech(text, lang);
+    if (run !== narrationRunRef.current) {
+      if (server?.url) URL.revokeObjectURL(server.url);
+      return;
+    }
+    const fallbackBrowser = () => {
+      if (run !== narrationRunRef.current) return;
+      setVoiceMode('browser');
+      const ok = speakText(text, lang, {
+        onEnd: () => {
+          if (run !== narrationRunRef.current) return;
+          setSpeakingStop(false);
+          setPaused(false);
+        }
+      });
+      if (!ok) {
+        setSpeakingStop(false);
+        setPaused(false);
+        setVoiceMode(null);
+      }
+    };
+    if (server) {
+      setVoiceMode('elevenlabs');
+      storyAudioUrlRef.current = server.url;
+      const audio = new Audio(server.url);
+      storyAudioRef.current = audio;
+      const cleanupAudio = () => {
+        if (storyAudioRef.current === audio) storyAudioRef.current = null;
+        if (storyAudioUrlRef.current === server.url) {
+          URL.revokeObjectURL(server.url);
+          storyAudioUrlRef.current = null;
+        }
+      };
+      audio.onended = () => {
+        cleanupAudio();
+        if (run !== narrationRunRef.current) return;
+        setSpeakingStop(false);
+        setPaused(false);
+      };
+      audio.onerror = () => {
+        cleanupAudio();
+        fallbackBrowser();
+      };
+      try {
+        await audio.play();
+      } catch {
+        cleanupAudio();
+        fallbackBrowser();
+      }
+      return;
+    }
+    fallbackBrowser();
   }
 
   function speakCurrentStory() {
     if (!stopStory) return;
-    stopSpeaking();
-    const ok = speakText(stopStory, lang, {
-      onEnd: () => {
-        setSpeakingStop(false);
-        setPaused(false);
-      }
-    });
-    setSpeakingStop(ok);
-    setPaused(false);
+    speakStory(stopStory);
   }
 
   function toggleStopSpeak() {
     if (speakingStop && !paused) {
-      window.speechSynthesis?.pause();
+      if (storyAudioRef.current) storyAudioRef.current.pause();
+      else window.speechSynthesis?.pause();
       setPaused(true);
       return;
     }
     if (speakingStop && paused) {
-      window.speechSynthesis?.resume();
+      if (storyAudioRef.current) storyAudioRef.current.play().catch(() => setPaused(false));
+      else window.speechSynthesis?.resume();
       setPaused(false);
       return;
     }
@@ -509,11 +586,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
   function toggleAutoNarration() {
     setAutoNarration((prev) => {
       const next = !prev;
-      if (!next) {
-        stopSpeaking();
-        setSpeakingStop(false);
-        setPaused(false);
-      }
+      if (!next) stopStoryAudio();
       return next;
     });
   }
@@ -558,8 +631,10 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
     stopAnswerAudio();
     try {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setAnswer(localOfflineAnswer(q, askTitle, askStory, lang));
+        const offlineAnswer = localOfflineAnswer(q, askTitle, askStory, lang);
+        setAnswer(offlineAnswer);
         setAnswerSource('local');
+        askHistoryRef.current = [...askHistoryRef.current, { role: 'user', content: q }, { role: 'assistant', content: offlineAnswer }].slice(-12);
         return;
       }
       const itinerary = (route.stops || []).map((s, i) => ({
@@ -579,23 +654,30 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
           itinerary,
           journeyStopIndex: askIndex,
           journeyStopCount: stopCount,
-          location: position ? { lat: position.latitude, lng: position.longitude } : null
+          location: position ? { lat: position.latitude, lng: position.longitude } : null,
+          history: askHistoryRef.current.slice(-10),
+          sessionId: askSessionIdRef.current
         }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(15000)
       });
       if (!resp.ok) throw new Error('Ask endpoint unavailable');
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) throw new Error('Ask endpoint unavailable');
       const data = await resp.json();
       const localFallback = data.provider === 'local-fallback' || data.fallback === true || !data.answer;
       const finalAnswer = data.answer || localOfflineAnswer(q, askTitle, askStory, lang);
       setAnswer(finalAnswer);
       setAnswerSource(localFallback ? 'local' : 'ai');
+      askHistoryRef.current = [...askHistoryRef.current, { role: 'user', content: q }, { role: 'assistant', content: finalAnswer }].slice(-12);
       if (usedMicRef.current) {
         usedMicRef.current = false;
         speakAnswerText(finalAnswer);
       }
     } catch {
-      setAnswer(localOfflineAnswer(q, askTitle, askStory, lang));
+      const fallbackText = localOfflineAnswer(q, askTitle, askStory, lang);
+      setAnswer(fallbackText);
       setAnswerSource('local');
+      askHistoryRef.current = [...askHistoryRef.current, { role: 'user', content: q }, { role: 'assistant', content: fallbackText }].slice(-12);
     } finally {
       setAsking(false);
     }
@@ -704,7 +786,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
         {stopStory && <p className="stop-story">{stopStory}</p>}
 
         <div className="action-row">
-          {stopStory && typeof window !== 'undefined' && window.speechSynthesis && (
+          {stopStory && (
             <button type="button" onClick={toggleStopSpeak}>
               {speakingStop
                 ? paused
@@ -756,7 +838,7 @@ export function PassengerLive({ route, index, lang, sid, uid }) {
           <div className="gps-status-bar" role="status">
             <span>
               {distance !== null
-                ? copy.away(distance.toFixed(1))
+                ? `${copy.away(distance.toFixed(1))}${etaLabel ? ` · ${etaLabel}` : ''}`
                 : gpsStatus === 'active'
                   ? copy.gpsActive
                   : ''}

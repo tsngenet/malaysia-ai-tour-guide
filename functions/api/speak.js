@@ -1,73 +1,75 @@
 import { checkRateLimit } from '../../ai-guide.mjs';
+import { VoiceProviderError } from '../_lib/elevenlabsOfficial.mjs';
+import { getOrGenerateNarration } from '../_lib/narrationLibrary.mjs';
 
-// Server-side ElevenLabs speech proxy. The provider key exists only in the
-// server environment; when it is absent this endpoint answers 503 so the
-// client falls back to the browser voice and labels it as such.
+const MAX_TEXT_CHARS = 3000;
 
-const MAX_TEXT = 800;
+function json(data, status = 200) {
+  return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+}
 
-const LANG_VOICE_ENV = {
-  en: 'ELEVENLABS_VOICE_ID_EN',
-  ms: 'ELEVENLABS_VOICE_ID_MS',
-  zh: 'ELEVENLABS_VOICE_ID_ZH',
-  yue: 'ELEVENLABS_VOICE_ID_YUE'
-};
-
-export async function onRequestPost({ request, env }) {
-  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+/**
+ * Server-side narration endpoint (ElevenLabsOfficial, key held server-side).
+ * Caches generated audio in the narration library (R2/KV/memory) so a stop is
+ * generated once and reused. When no provider is configured it returns 503 so
+ * the client falls back to browser speech.
+ */
+export async function onRequestPost({ request, env = {}, fetch: fetchOverride }) {
+  const fetchImpl = fetchOverride || fetch;
+  const clientIp = request.headers?.get?.('CF-Connecting-IP') || 'unknown';
   if (!checkRateLimit(clientIp, env)) {
-    return Response.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429 });
+    return json({ error: 'Too many requests. Please wait a moment.' }, 429);
   }
-
-  const apiKey = env?.ELEVENLABS_API_KEY;
-  if (!apiKey) {
-    return Response.json({ error: 'Speech provider not configured', provider: 'browser' }, { status: 503 });
-  }
-
-  let body;
+  let payload;
   try {
-    body = await request.json();
+    payload = await request.json();
   } catch {
-    return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+    return json({ error: 'Invalid JSON' }, 400);
   }
-
-  const text = typeof body?.text === 'string' ? body.text.trim() : '';
-  if (!text) {
-    return Response.json({ error: 'Text is required' }, { status: 400 });
+  const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
+  const language = typeof payload?.language === 'string' ? payload.language.slice(0, 12) : 'en';
+  const voiceId = typeof payload?.voiceId === 'string' ? payload.voiceId.slice(0, 80) : '';
+  const engine = typeof payload?.engine === 'string' ? payload.engine.slice(0, 20) : '';
+  if (!text) return json({ error: 'text is required' }, 400);
+  if (text.length > MAX_TEXT_CHARS) return json({ error: 'text is too long', limit: MAX_TEXT_CHARS }, 413);
+  if (!env.ELEVENLABSOFFICIAL_API_KEY && !env.ELEVENLABS_API_KEY) {
+    return json({ error: 'Speech provider not configured', provider: 'browser' }, 503);
   }
-  if (text.length > MAX_TEXT) {
-    return Response.json({ error: 'Text too long' }, { status: 413 });
-  }
-  const language = ['en', 'ms', 'zh', 'yue'].includes(body?.language) ? body.language : 'en';
-  const voiceId = env[LANG_VOICE_ENV[language]] || env.ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM';
-  const modelId = env.ELEVENLABS_MODEL_ID || 'eleven_multilingual_v2';
-
   try {
-    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
-      method: 'POST',
-      headers: {
-        'xi-api-key': apiKey,
-        'Content-Type': 'application/json',
-        Accept: 'audio/mpeg'
-      },
-      body: JSON.stringify({
-        text,
-        model_id: modelId,
-        voice_settings: { stability: 0.45, similarity_boost: 0.75 }
-      }),
-      signal: AbortSignal.timeout(12000)
+    const result = await getOrGenerateNarration({
+      env,
+      text,
+      language,
+      voiceId,
+      engine,
+      allowGenerate: true,
+      fetchImpl
     });
-    if (!resp.ok) {
-      return Response.json({ error: 'Speech provider unavailable', provider: 'browser' }, { status: 502 });
-    }
-    const audio = await resp.arrayBuffer();
+    const audio = result.audio instanceof Uint8Array ? result.audio : new Uint8Array(result.audio);
     return new Response(audio, {
+      status: 200,
       headers: {
-        'Content-Type': 'audio/mpeg',
-        'Cache-Control': 'private, max-age=3600'
+        'Content-Type': result.contentType || 'audio/mpeg',
+        'Content-Length': String(audio.byteLength),
+        'Cache-Control': 'public, max-age=86400',
+        'X-Voice-Provider': result.meta?.provider || 'elevenlabsofficial',
+        'X-Narration-Cache': result.hit ? 'hit' : 'miss',
+        'X-Narration-Key': result.key,
+        'X-Narration-Store': result.store || 'memory'
       }
     });
-  } catch {
-    return Response.json({ error: 'Speech provider timed out', provider: 'browser' }, { status: 504 });
+  } catch (err) {
+    if (err instanceof VoiceProviderError) {
+      const status = err.status === 429 ? 429 : err.status === 400 || err.status === 413 ? err.status : 503;
+      return json(
+        { error: 'Speech provider unavailable', reason: err.code, provider: 'browser' },
+        status
+      );
+    }
+    return json({ error: 'Speech provider unavailable', provider: 'browser' }, 503);
   }
+}
+
+export function onRequestGet() {
+  return json({ error: 'Use POST with { text, language }' }, 405);
 }

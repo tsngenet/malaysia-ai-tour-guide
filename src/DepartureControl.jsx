@@ -4,7 +4,7 @@ import {writeBatch, doc, onSnapshot, runTransaction, serverTimestamp, Timestamp,
 import {auth, db} from './lib/firebase.js';
 import {serializePublishedTourStops} from './lib/tourSerialization.js';
 import {ATTRACTIONS} from './data/attractions.js';
-import {startDriverLocationPublisher} from './lib/liveVehicle.js';
+import {startDriverLocationPublisher, endLiveWorkerSession, getLiveWsBaseUrl} from './lib/liveVehicle.js';
 
 export function DepartureControl({tour, uid}) {
   const [pointer,setPointer] = useState(null), [trip,setTrip] = useState(null);
@@ -20,8 +20,8 @@ export function DepartureControl({tour, uid}) {
   const liveSessionId = trip?.status === 'active' && pointer?.sessionId && trip?.driver === uid ? pointer.sessionId : null;
   useEffect(() => {
     if (!liveSessionId || !uid) return undefined;
-    return startDriverLocationPublisher({ sessionId: liveSessionId, driverUid: uid });
-  }, [liveSessionId, uid]);
+    return startDriverLocationPublisher({ sessionId: liveSessionId, driverUid: uid, inviteToken: pointer?.invite || '', wsBaseUrl: getLiveWsBaseUrl() });
+  }, [liveSessionId, uid, pointer?.invite]);
   const link = pointer && location.origin + '/passenger.html#join/' + pointer.invite;
   useEffect(()=>{
     let current=true; setQr('');
@@ -80,7 +80,7 @@ export function DepartureControl({tour, uid}) {
     <p>Stop {trip.index+1} of {trip.count}</p>{qr && <img width="152" height="152" alt="Scan to join this departure" src={qr}/>}
     <p><a href={link} target="_blank" rel="noreferrer">Open passenger invitation</a></p>
     <button type="button" disabled={busy || trip.index+1>=trip.count} onClick={()=>act(()=>updateDoc(doc(db,'departures',pointer.sessionId),{index:trip.index+1}))}>Next stop</button>
-    <button type="button" disabled={busy} onClick={()=>act(()=>{const batch=writeBatch(db);batch.update(doc(db,'departures',pointer.sessionId),{status:'ended',ended:serverTimestamp()});batch.update(doc(db,'departureInvites',pointer.invite),{ended:true});return batch.commit()})}>End trip</button>
+    <button type="button" disabled={busy} onClick={()=>act(async()=>{const wsBaseUrl=getLiveWsBaseUrl();if(wsBaseUrl){try{await endLiveWorkerSession({wsBaseUrl,sessionId:pointer.sessionId});}catch{/* Firestore end below still stops sharing */}}const batch=writeBatch(db);batch.update(doc(db,'departures',pointer.sessionId),{status:'ended',ended:serverTimestamp()});batch.update(doc(db,'departureInvites',pointer.invite),{ended:true});return batch.commit()})}>End trip</button>
     <p><a href={link+'?display=van'} target="_blank" rel="noreferrer">Open shared van display</a></p>
     </> : <><label>Agency feedback form (optional)<input type="url" value={form} onChange={e=>setForm(e.target.value)} placeholder="https://"/></label>
     <button type="button" disabled={busy} onClick={()=>act(start)}>Start passenger trip</button></>}

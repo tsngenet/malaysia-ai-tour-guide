@@ -1,4 +1,16 @@
 import { resolveAiProvider, isGeminiEndpoint } from './ai-provider-config.mjs';
+import { selectProviderModel } from './ai-model-catalogue.mjs';
+
+export function sanitizeHistory(history) {
+  if (!Array.isArray(history)) return [];
+  return history
+    .slice(-12)
+    .map((entry) => ({
+      role: entry?.role === 'assistant' ? 'assistant' : entry?.role === 'user' ? 'user' : null,
+      content: typeof entry?.content === 'string' ? entry.content.trim().slice(0, 1200) : ''
+    }))
+    .filter((entry) => entry.role && entry.content);
+}
 
 // Provider-independent AI response cache & cost-control guardrails
 const AI_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -62,8 +74,9 @@ function setCachedAi(key, value) {
  * 2. OpenAI-compatible / Custom endpoint via AI_ENDPOINT + AI_API_KEY
  * 3. Graceful Grounded Fallback: Provides reliable answers from vetted knowledge store
  */
-export async function generateAiGuideResponse({ question, place, placeId, tourId, currentStop = '', itinerary = [], location = null, journeyStopIndex = null, journeyStopCount = null, language = 'en', knowledgeContext = '' }, env) {
+export async function generateAiGuideResponse({ question, place, placeId, tourId, currentStop = '', itinerary = [], location = null, journeyStopIndex = null, journeyStopCount = null, language = 'en', knowledgeContext = '', history = [], sessionId = '' }, env, { fetchImpl = fetch } = {}) {
   const startedAt = Date.now();
+  const conversation = sanitizeHistory(history);
   const groundingKey = [
     placeId || '',
     tourId || '',
@@ -71,12 +84,22 @@ export async function generateAiGuideResponse({ question, place, placeId, tourId
     location ? `${location.lat ?? ''},${location.lng ?? ''},${location.currentStatus || ''}` : '',
     journeyStopIndex ?? '',
     journeyStopCount ?? '',
-    Array.isArray(itinerary) ? itinerary.map((s) => `${s.order ?? ''}:${s.title || ''}${s.current ? '*' : ''}`).join('|') : ''
+    Array.isArray(itinerary) ? itinerary.map((s) => `${s.order ?? ''}:${s.title || ''}${s.current ? '*' : ''}`).join('|') : '',
+    conversation.length ? `h${conversation.length}:${conversation.map((h) => `${h.role[0]}${h.content.length}`).join(',')}` : ''
   ].join('~');
-  const cacheKey = `${language}::${String(place || '').toLowerCase()}::${question.toLowerCase()}::${String(knowledgeContext).slice(0, 120)}::${groundingKey.slice(0, 200)}`;
+  const cacheKey = `${language}::${String(place || '').toLowerCase()}::${question.toLowerCase()}::${String(knowledgeContext).slice(0, 120)}::${groundingKey.slice(0, 260)}`;
   const cached = getCachedAi(cacheKey);
   if (cached) {
-    return { answer: cached.answer, cached: true, provider: cached.provider, ttsLang: ttsLangFor(language), elapsedMs: 0 };
+    return {
+      answer: cached.answer,
+      cached: true,
+      provider: cached.provider,
+      live: cached.live === true,
+      fallback: cached.provider === 'local-fallback',
+      model: cached.model,
+      ttsLang: ttsLangFor(language),
+      elapsedMs: 0
+    };
   }
 
   const { geminiApiKey, customEndpoint, customKey, timeoutMs } = resolveAiProvider(env);
@@ -147,8 +170,9 @@ Instructions:
         const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
         if (candidate) {
           const answer = candidate.trim();
-          setCachedAi(cacheKey, { answer, provider: 'gemini' });
-          return { answer, cached: false, provider: 'gemini', ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
+          const meta = { answer, provider: 'gemini', live: true };
+          setCachedAi(cacheKey, meta);
+          return { ...meta, cached: false, ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
         }
       }
     } catch (err) {
@@ -156,11 +180,13 @@ Instructions:
     }
   }
 
-  // 2. Generic OpenAI-compatible endpoint
+  // 2. Generic OpenAI-compatible endpoint (HCNSEC): use the provider's model catalogue.
   if (customEndpoint && customKey && !isGeminiEndpoint(customEndpoint) && canUseExternalAi(env)) {
     try {
+      const selection = await selectProviderModel(env, { customEndpoint, customKey, timeoutMs }, { fetchImpl });
       recordExternalAiCall();
-      const resp = await fetch(customEndpoint, {
+      const conversationMessages = conversation.map((entry) => ({ role: entry.role, content: entry.content }));
+      const resp = await fetchImpl(customEndpoint, {
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
         method: 'POST',
@@ -169,9 +195,10 @@ Instructions:
           'Authorization': `Bearer ${customKey}`
         },
         body: JSON.stringify({
-          model: env.AI_MODEL || 'gpt-4o-mini',
+          model: selection.model,
           messages: [
             { role: 'system', content: systemInstruction },
+            ...conversationMessages,
             { role: 'user', content: question }
           ]
         })
@@ -180,21 +207,30 @@ Instructions:
       if (resp.ok) {
         const data = await resp.json();
         const candidate = data.choices?.[0]?.message?.content;
-        if (candidate) {
+        if (typeof candidate === 'string' && candidate.trim()) {
           const answer = candidate.trim();
-          setCachedAi(cacheKey, { answer, provider: 'custom' });
-          return { answer, cached: false, provider: 'custom', ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
+          const meta = {
+            answer,
+            provider: 'custom',
+            live: true,
+            model: selection.model,
+            modelSource: selection.source,
+            sessionId: sessionId ? String(sessionId).slice(0, 80) : null
+          };
+          setCachedAi(cacheKey, meta);
+          return { ...meta, cached: false, ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
         }
       }
     } catch (err) {
-      console.warn('Custom AI endpoint failed, falling back to local provider:', err.message);
+      console.warn('Custom AI endpoint failed, falling back to local provider:', err.code || err.name);
     }
   }
 
   // 3. Grounded Fallback: Reliable local knowledge matching
   const fallbackAnswer = generateGroundedFallbackResponse(question, place, language, knowledgeContext);
-  setCachedAi(cacheKey, { answer: fallbackAnswer, provider: 'local-fallback' });
-  return { answer: fallbackAnswer, cached: false, provider: 'local-fallback', ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
+  const fallbackMeta = { answer: fallbackAnswer, provider: 'local-fallback', live: false, fallback: true };
+  setCachedAi(cacheKey, fallbackMeta);
+  return { ...fallbackMeta, cached: false, ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
 }
 
 function generateGroundedFallbackResponse(question, place, lang, knowledgeContext = '') {

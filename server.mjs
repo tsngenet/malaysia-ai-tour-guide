@@ -75,6 +75,13 @@ http.createServer(async (req, res) => {
         place: body.place,
         placeId: body.placeId,
         tourId: body.tourId,
+        currentStop: typeof body.currentStop === 'string' ? body.currentStop : '',
+        itinerary: Array.isArray(body.itinerary) ? body.itinerary.slice(0, 30) : [],
+        location: body.location && typeof body.location === 'object' ? body.location : null,
+        journeyStopIndex: Number.isFinite(body.journeyStopIndex) ? body.journeyStopIndex : null,
+        journeyStopCount: Number.isFinite(body.journeyStopCount) ? body.journeyStopCount : null,
+        history: Array.isArray(body.history) ? body.history : [],
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId : '',
         language: body.language || 'en',
         knowledgeContext: body.knowledgeContext || ''
       }, process.env);

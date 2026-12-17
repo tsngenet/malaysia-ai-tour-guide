@@ -7,6 +7,8 @@ import {
   OSM_ATTRIBUTION,
   ROUTE_ROAD_LABEL,
   ROUTE_FALLBACK_LABEL,
+  formatRouteDistanceLabel,
+  polylineLengthMeters,
   normalizeStops,
   clusterStops,
   polylineForStops,
@@ -555,9 +557,11 @@ export function JourneyMap({
   const isFull = fullscreen || fauxFullscreen;
   const routeLabel = route.loading
     ? 'Loading road route…'
-    : route.source === 'road'
-      ? ROUTE_ROAD_LABEL
-      : ROUTE_FALLBACK_LABEL;
+    : route.coords?.length >= 2
+      ? formatRouteDistanceLabel(polylineLengthMeters(route.coords), route.source === 'road')
+      : route.source === 'road'
+        ? ROUTE_ROAD_LABEL
+        : ROUTE_FALLBACK_LABEL;
   const showTileNotice = offline || tileError;
   const selectedTitle = selectedStop
     ? pickLocalized(selectedStop.titles, language, selectedStop.title)

@@ -63,21 +63,30 @@ export function stopSpeaking() {
  * returns null when the server reports the provider is not configured so the
  * caller can fall back to the browser voice with a visible label.
  */
-export async function fetchServerSpeech(text, language = 'en', signal) {
+export async function fetchServerSpeech(text, language = 'en', signal, { voiceId = '', engine = '' } = {}) {
   if (typeof fetch !== 'function' || !text) return null;
+  const controller = signal ? null : new AbortController();
+  const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
   try {
     const res = await fetch('/api/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, language }),
-      signal
+      body: JSON.stringify({ text, language, ...(voiceId ? { voiceId } : {}), ...(engine ? { engine } : {}) }),
+      signal: signal || controller.signal
     });
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('audio')) return null;
     const blob = await res.blob();
-    return { url: URL.createObjectURL(blob), provider: 'elevenlabs' };
+    if (!blob.size) return null;
+    return {
+      url: URL.createObjectURL(blob),
+      provider: res.headers.get('x-voice-provider') || 'elevenlabsofficial',
+      cache: res.headers.get('x-narration-cache') || 'miss'
+    };
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

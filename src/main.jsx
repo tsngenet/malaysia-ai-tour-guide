@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TOURS, DEFAULT_TOUR_ID, getTourById, getToursStore, fetchTourByIdOrCodeAsync } from './data/tours.js';
-import { createArrivalState, evaluateJourneyProgress, JOURNEY_STATUS } from './lib/journeyEngine.js';
+import { createArrivalState, evaluateJourneyProgress, shouldAdvanceAfterExit, JOURNEY_STATUS } from './lib/journeyEngine.js';
+import { speechEngine } from './lib/speechEngine.js';
 import { getTranslation } from './lib/i18n.js';
 import { LandingPage } from './components/LandingPage.jsx';
 import { WelcomeScreen } from './components/WelcomeScreen.jsx';
@@ -104,12 +105,22 @@ function App() {
   // Geolocation state
   const [pos, setPos] = useState(null);
   const [isGpsActive, setIsGpsActive] = useState(false);
-  const [watchId, setWatchId] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState('idle');
+  const stopGps = React.useRef(() => {});
 
   // Active Modals
   const [showAsk, setShowAsk] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showItinerary, setShowItinerary] = useState(false);
+  const [askStop, setAskStop] = useState(null);
+  const [arrivalNotice, setArrivalNotice] = useState(null);
+  const [autoNarration, setAutoNarration] = useState(() => {
+    try {
+      return window.localStorage.getItem('maig_auto_narration') !== 'off';
+    } catch {
+      return true;
+    }
+  });
 
   // On mount: resolve remote tour or invalid code (Requirement 9)
   useEffect(() => {
@@ -247,27 +258,59 @@ function App() {
   // Register service worker for offline / PWA support
   useEffect(() => {
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloaded) return;
+        const recording = document.querySelector('[data-recording="true"]');
+        if (recording) return;
+        reloaded = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register('/sw.js').then((reg) => {
+        const activateWaiting = (worker) => {
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        };
+        if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        reg.addEventListener('updatefound', () => activateWaiting(reg.installing));
+      }).catch(() => {});
     }
   }, []);
 
-  // Cleanup GPS watcher on unmount
+  // A published tour or a manual journey must never inherit another trip's GPS.
   useEffect(() => {
-    return () => {
-      if (watchId !== null && 'geolocation' in navigator) {
-        navigator.geolocation.clearWatch(watchId);
-      }
-    };
-  }, [watchId]);
+    if (screen !== SCREENS.LIVE_TOUR) {
+      stopGps.current();
+      setPos(null);
+      setIsGpsActive(false);
+      setGpsStatus('idle');
+    }
+  }, [screen]);
+  useEffect(() => () => stopGps.current(), []);
 
   // Evaluate Journey State using Haversine & Configurable Trigger Radii.
   // arrivalStateRef carries the hysteresis for the current journey: it resets
   // automatically when the active stop changes, and a fresh object is created
   // whenever the tour changes so a held HERE never leaks across journeys.
   const arrivalStateRef = React.useRef(createArrivalState());
+  const announcedRef = React.useRef(new Set());
+  const arrivedStopRef = React.useRef(null);
+  const lastStopIdRef = React.useRef(null);
   useEffect(() => {
     arrivalStateRef.current = createArrivalState();
-  }, [activeTour.id]);
+    announcedRef.current = new Set();
+    arrivedStopRef.current = null;
+    lastStopIdRef.current = null;
+    setArrivalNotice(null);
+    setCurrentStopIndex(0);
+    setVisitedStopIds(new Set());
+  }, [activeTour.tourId, activeTour.id]);
+
   const journeyState = useMemo(() => {
     return evaluateJourneyProgress({
       currentPos: pos,
@@ -279,39 +322,99 @@ function App() {
     });
   }, [pos, activeTour.stops, activeTour.id, currentStopIndex, visitedStopIds, language]);
 
-  // Start Location Watcher
-  function startLocationTracking() {
-    if (!('geolocation' in navigator)) {
-      navigateTo(SCREENS.LIVE_TOUR);
-      return;
+  // Automatic arrival: announce once per stop (hysteresis prevents GPS jitter
+  // from re-triggering) and advance only after a genuine departure.
+  useEffect(() => {
+    if (screen !== SCREENS.LIVE_TOUR || !isGpsActive) return;
+    const stop = journeyState.currentStop;
+    const stopId = stop?.stopId || null;
+    const status = journeyState.currentStatus;
+
+    if (stopId !== lastStopIdRef.current) {
+      lastStopIdRef.current = stopId;
+      arrivedStopRef.current = null;
+      setArrivalNotice(null);
     }
 
-    // First one-shot to lock in coordinates immediately
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setPos({ lat: p.coords.latitude, lng: p.coords.longitude });
-        setIsGpsActive(true);
-      },
-      () => {
-        setIsGpsActive(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    if (status === JOURNEY_STATUS.HERE && stopId) {
+      arrivedStopRef.current = stopId;
+      if (!announcedRef.current.has(stopId)) {
+        announcedRef.current.add(stopId);
+        setArrivalNotice({ stopId, title: stop.name });
+        if (autoNarration) {
+          const text = `${stop.name}. ${stop.narration || stop.shortIntro || ''}`;
+          speechEngine.speak(text, language);
+        }
+      }
+    } else if (shouldAdvanceAfterExit(journeyState, arrivedStopRef.current)) {
+      arrivedStopRef.current = null;
+      if (stopId) {
+        setVisitedStopIds(prev => new Set([...prev, stopId]));
+      }
+      setCurrentStopIndex(idx => (idx + 1 < activeTour.stops.length ? idx + 1 : idx));
+    }
+  }, [screen, isGpsActive, journeyState.distanceMeters, journeyState.currentStatus, journeyState.currentStop?.stopId, journeyState.nextStop?.stopId, journeyState.currentStop?.name, autoNarration, language, activeTour.stops.length]);
 
-    // Continuous road watch with minimal battery drain
-    const id = navigator.geolocation.watchPosition(
-      (p) => {
-        setPos({ lat: p.coords.latitude, lng: p.coords.longitude });
-        setIsGpsActive(true);
-      },
-      () => {
-        setIsGpsActive(false);
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
-    );
+  const toggleAutoNarration = useCallback(() => {
+    setAutoNarration((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('maig_auto_narration', next ? 'on' : 'off');
+      } catch {
+        // Storage may be unavailable in private mode.
+      }
+      return next;
+    });
+  }, []);
 
-    setWatchId(id);
-    navigateTo(SCREENS.LIVE_TOUR);
+  const replayNarration = useCallback(() => {
+    const stop = journeyState.currentStop;
+    if (!stop) return;
+    speechEngine.speak(`${stop.name}. ${stop.narration || stop.shortIntro || ''}`, language);
+  }, [journeyState.currentStop, language]);
+
+  const openAskForStop = useCallback((stopArg) => {
+    const isStopObject =
+      stopArg &&
+      typeof stopArg === 'object' &&
+      !(typeof Event !== 'undefined' && stopArg instanceof Event) &&
+      (stopArg.stopId || stopArg.placeId || stopArg.id);
+    setAskStop(isStopObject ? stopArg : null);
+    setShowAsk(true);
+  }, []);
+
+  function startLocationTracking() {
+    stopGps.current();
+    if (screen !== SCREENS.LIVE_TOUR) navigateTo(SCREENS.LIVE_TOUR);
+    if (!navigator.geolocation) {
+      setGpsStatus('unavailable');
+      return;
+    }
+    setGpsStatus('requesting');
+    let active = true;
+    let id;
+    stopGps.current = () => {
+      active = false;
+      if (id != null) navigator.geolocation.clearWatch(id);
+      id = null;
+    };
+    const failed = (err) => {
+      if (!active) return;
+      setPos(null);
+      setIsGpsActive(false);
+      setGpsStatus(err?.code === 1 ? 'denied' : 'unavailable');
+      if (err?.code === 1) stopGps.current();
+    };
+    try {
+      id = navigator.geolocation.watchPosition(({ coords }) => {
+        if (!active) return;
+        setPos({ lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy });
+        setIsGpsActive(true);
+        setGpsStatus('granted');
+      }, failed, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    } catch (error) {
+      failed(error);
+    }
   }
 
   // Handle stop progression
@@ -435,7 +538,14 @@ function App() {
           nextStop={journeyState.nextStop}
           language={language}
           isGpsActive={isGpsActive}
-          onOpenAsk={() => setShowAsk(true)}
+          gpsStatus={gpsStatus}
+          onRequestGps={startLocationTracking}
+          userPosition={pos}
+          autoNarration={autoNarration}
+          onToggleAutoNarration={toggleAutoNarration}
+          onReplayNarration={replayNarration}
+          arrivalNotice={arrivalNotice}
+          onOpenAsk={openAskForStop}
           onOpenShare={() => setShowShare(true)}
           onOpenItinerary={() => setShowItinerary(true)}
           onNextStop={handleNextStop}
@@ -518,9 +628,10 @@ function App() {
       {/* Modals & Drawers */}
       {showAsk && (
         <AskGuideModal
-          currentStop={journeyState.currentStop}
+          currentStop={askStop || journeyState.currentStop}
           tour={activeTour}
           language={language}
+          locationContext={!askStop && pos ? { currentStatus: journeyState.currentStatus } : null}
           onClose={() => setShowAsk(false)}
         />
       )}

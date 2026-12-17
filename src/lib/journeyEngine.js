@@ -192,3 +192,12 @@ export function evaluateJourneyProgress({ currentPos, stops, currentIndex = 0, v
     allStopsWithState: resolvedList
   };
 }
+
+// A real exit can still be inside the larger approach radius. A lost fix is not an exit.
+export function shouldAdvanceAfterExit(progress, arrivedStopId) {
+  if (!arrivedStopId || progress.currentStop?.stopId !== arrivedStopId || !progress.nextStop) return false;
+  if (!Number.isFinite(progress.distanceMeters)) return false;
+  const radius = Math.min(150, (progress.currentStop.triggerRadiusMeters || 500) * 0.4);
+  return progress.currentStatus !== JOURNEY_STATUS.HERE &&
+    progress.distanceMeters > radius + ARRIVAL_EXIT_MARGIN_METRES;
+}

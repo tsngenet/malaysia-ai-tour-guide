@@ -401,6 +401,8 @@ export async function fetchPublishedTour(idOrCode) {
       where('code', '==', idOrCode.toUpperCase())
     );
     const querySnap = await getDocs(q);
+    // A short code is never enough to choose between two different published tours.
+    if (querySnap.size > 1) return null;
     if (!querySnap.empty) {
       const data = querySnap.docs[0].data();
       if (data.publicationStatus === 'published') {

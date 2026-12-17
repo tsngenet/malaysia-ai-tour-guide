@@ -1,0 +1,616 @@
+/* Interactive journey map — shared by the main app and the QR passenger view.
+   Uses the MAIG palette: China red accent, cream surface, charcoal text. */
+
+.journey-map {
+  --jm-accent: #c8102e;
+  --jm-gold: #f4b400;
+  --jm-ink: #1f1f1f;
+  --jm-muted: #5b5b5b;
+  --jm-surface: #fffdf8;
+  --jm-border: #d9d7d2;
+  --jm-ok: #168a4a;
+  --jm-amber: #9a6700;
+  --jm-blue: #2563eb;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 300px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--jm-border);
+  background: #e9edf1;
+  isolation: isolate;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--jm-ink);
+  box-shadow: 0 2px 8px rgba(31, 31, 31, 0.08), 0 12px 28px rgba(31, 31, 31, 0.08);
+}
+
+.journey-map--compact .journey-map__canvas {
+  height: 220px;
+}
+
+.journey-map--compact .journey-map__legend {
+  display: none;
+}
+
+.journey-map--fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  z-index: 3000;
+  border-radius: 0;
+  border: 0;
+}
+
+.journey-map__canvas,
+.passenger-map-canvas {
+  position: relative;
+  order: 2;
+  width: 100%;
+  height: clamp(300px, 48vh, 480px);
+  flex: 1 1 auto;
+  background: #dfe5ea;
+  z-index: 1;
+  touch-action: none;
+}
+
+.journey-map--fullscreen .journey-map__canvas {
+  height: auto;
+}
+
+.journey-map .leaflet-container {
+  font: inherit;
+  background: #dfe5ea;
+}
+
+.journey-map .leaflet-control-attribution {
+  font-size: 10px;
+  background: rgba(255, 253, 248, 0.85);
+  color: #333;
+  padding: 0 4px;
+}
+
+.journey-map .leaflet-control-attribution a {
+  color: #1d4ed8;
+}
+
+/* ---------- Controls ---------- */
+.journey-map__controls {
+  position: static;
+  order: 3;
+  z-index: 1200;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 8px;
+  background: var(--jm-surface, #fffdf8);
+  border-top: 1px solid var(--jm-border, #d9d7d2);
+}
+
+.map-tool-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--jm-border, #d9d7d2);
+  background: #fffdf8;
+  color: #1f1f1f;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(31, 31, 31, 0.14);
+  transition: transform 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.map-tool-btn:hover {
+  background: #fff3d6;
+}
+
+.map-tool-btn:active {
+  transform: scale(0.96);
+}
+
+.map-tool-btn:focus-visible {
+  outline: 3px solid #c8102e;
+  outline-offset: 2px;
+}
+
+.map-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.map-tool-btn.is-active {
+  background: #c8102e;
+  color: #fff;
+  border-color: #c8102e;
+}
+
+/* ---------- Status chips ---------- */
+.journey-map__status-stack {
+  position: static;
+  order: 1;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+  background: var(--jm-surface, #fffdf8);
+  border-bottom: 1px solid var(--jm-border, #d9d7d2);
+}
+
+.journey-map__status-stack:empty {
+  display: none;
+}
+
+.journey-map__status-stack > * {
+  max-width: min(100%, 420px);
+}
+
+.journey-map__route-label,
+.journey-map__vehicle-status,
+.journey-map__gps-note,
+.journey-map__missing,
+.map-offline-banner {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 650;
+  line-height: 1.25;
+  background: rgba(255, 253, 248, 0.94);
+  color: #1f1f1f;
+  border: 1px solid rgba(31, 31, 31, 0.14);
+  box-shadow: 0 1px 4px rgba(31, 31, 31, 0.12);
+  backdrop-filter: blur(4px);
+}
+
+.journey-map__route-label--road {
+  border-color: rgba(22, 138, 74, 0.45);
+  color: #0f5f33;
+}
+
+.journey-map__route-label--fallback {
+  border-color: rgba(154, 103, 0, 0.5);
+  color: #7a5200;
+  border-style: dashed;
+}
+
+.journey-map__vehicle-status--live {
+  border-color: rgba(22, 138, 74, 0.45);
+  color: #0f5f33;
+}
+
+.journey-map__vehicle-status--stale,
+.journey-map__vehicle-status--live.is-weak {
+  border-color: rgba(154, 103, 0, 0.5);
+  color: #7a5200;
+}
+
+.journey-map__vehicle-status--lost,
+.journey-map__vehicle-status--error {
+  border-color: rgba(200, 16, 46, 0.5);
+  color: #9b0c23;
+}
+
+.map-offline-banner {
+  background: rgba(244, 180, 0, 0.94);
+  border-color: rgba(31, 31, 31, 0.25);
+  color: #1f1f1f;
+}
+
+.journey-map__missing {
+  border-style: dashed;
+  color: #5b5b5b;
+}
+
+/* ---------- Legend ---------- */
+.journey-map__legend {
+  position: static;
+  order: 4;
+  z-index: 1100;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 8px 8px;
+  background: var(--jm-surface, #fffdf8);
+}
+
+.journey-map__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid rgba(31, 31, 31, 0.12);
+  font-size: 0.7rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.journey-map__legend-item::before {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.journey-map__legend-item--current::before {
+  background: #c8102e;
+}
+
+.journey-map__legend-item--vehicle::before {
+  background: #f4b400;
+  border: 1px solid #1f1f1f;
+}
+
+.journey-map__legend-item--user::before {
+  background: #2563eb;
+}
+
+.journey-map--compact .journey-map__legend {
+  display: none;
+}
+
+/* ---------- Markers ---------- */
+.maig-pin-wrap,
+.maig-cluster-wrap,
+.maig-user-wrap,
+.maig-vehicle-wrap {
+  background: transparent;
+  border: 0;
+}
+
+.maig-pin {
+  width: 34px;
+  height: 34px;
+  border-radius: 50% 50% 50% 6px;
+  transform: rotate(-45deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  background: #fff;
+  color: #1f1f1f;
+  font-weight: 800;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(31, 31, 31, 0.35);
+}
+
+.maig-pin > span {
+  transform: rotate(45deg);
+}
+
+.maig-pin--upcoming {
+  background: #fffdf8;
+  color: #1f1f1f;
+  border-color: #475569;
+}
+
+.maig-pin--visited {
+  background: #168a4a;
+  color: #fff;
+}
+
+.maig-pin--current {
+  background: #c8102e;
+  color: #fff;
+  width: 38px;
+  height: 38px;
+  font-size: 0.95rem;
+  animation: maig-pin-pulse 2s ease-out infinite;
+}
+
+.maig-pin--selected {
+  box-shadow: 0 0 0 3px #f4b400, 0 2px 8px rgba(31, 31, 31, 0.4);
+}
+
+@keyframes maig-pin-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(200, 16, 46, 0.55); }
+  70% { box-shadow: 0 0 0 12px rgba(200, 16, 46, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(200, 16, 46, 0); }
+}
+
+.maig-cluster {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #1f1f1f;
+  color: #fffdf8;
+  border: 2px solid #f4b400;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(31, 31, 31, 0.4);
+}
+
+.maig-cluster__count {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-map .leaflet-control-attribution a {
+  display: inline;
+  margin: 0 1px;
+}
+
+.journey-map .leaflet-control-attribution {
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.journey-map .leaflet-bottom.leaflet-right {
+  bottom: 0;
+}
+
+.maig-cluster__hint {
+  font-size: 0.56rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.85;
+}
+
+.maig-user-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.maig-vehicle {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f4b400;
+  border: 2px solid #1f1f1f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(31, 31, 31, 0.45);
+}
+
+.maig-vehicle__arrow {
+  display: flex;
+  width: 24px;
+  height: 24px;
+  transition: transform 300ms linear;
+  transform-origin: 50% 50%;
+}
+
+.maig-vehicle__arrow svg {
+  width: 100%;
+  height: 100%;
+  fill: #1f1f1f;
+}
+
+.maig-vehicle-wrap.is-stale {
+  opacity: 0.55;
+  filter: grayscale(0.45);
+}
+
+/* ---------- POI detail sheet ---------- */
+.maig-poi-sheet {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 58px;
+  z-index: 1300;
+  max-height: 64%;
+  overflow-y: auto;
+  padding: 12px 12px 14px;
+  border-radius: 16px;
+  background: #fffdf8;
+  border: 1px solid #d9d7d2;
+  box-shadow: 0 8px 28px rgba(31, 31, 31, 0.28);
+}
+
+.maig-poi-sheet__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.maig-poi-sheet__head h3 {
+  margin: 4px 0 6px;
+  font-size: 1.05rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: #1f1f1f;
+}
+
+.maig-poi-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: #efeae0;
+  color: #475569;
+}
+
+.maig-poi-badge--current {
+  background: #fde7ea;
+  color: #9b0c23;
+}
+
+.maig-poi-badge--visited {
+  background: #e2f3e9;
+  color: #0f5f33;
+}
+
+.maig-poi-sheet__image {
+  display: block;
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 12px;
+  margin: 4px 0 8px;
+  background: #efeae0;
+}
+
+.maig-poi-sheet__story {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #33322d;
+  max-width: 68ch;
+}
+
+.maig-poi-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Phone tuning ---------- */
+@media (max-width: 480px) {
+  .journey-map {
+    height: clamp(300px, 48vh, 460px);
+    border-radius: 14px;
+  }
+
+  .journey-map__controls {
+    gap: 5px;
+  }
+
+  .journey-map__legend {
+    bottom: 56px;
+  }
+
+  .journey-map__legend-item {
+    font-size: 0.66rem;
+    max-width: 160px;
+  }
+
+  .maig-poi-sheet {
+    max-height: 68%;
+  }
+}
+
+/* ---------- Map tab (main app) ---------- */
+.live-map-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 18px;
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+.live-map-tab__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-map-tab__hint {
+  flex: 1 1 180px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: #4a463f;
+}
+
+.live-map-tab .map-tool-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #d9d7d2;
+  background: #fffdf8;
+  color: #1f1f1f;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.live-map-tab .map-tool-btn.is-active {
+  border-color: #c8102e;
+  color: #9b0c23;
+  background: #fde7ea;
+}
+
+.map-tool-btn:focus-visible,
+.scan-qr-sheet button:focus-visible,
+.scan-qr-sheet input:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ---------- Arrival banner ---------- */
+.arrival-banner {
+  margin: 10px 14px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #e2f3e9;
+  border: 1px solid #168a4a;
+  color: #0f5f33;
+  font-size: 0.92rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------- QR scanner ---------- */
+.scan-qr-sheet {
+  gap: 12px;
+}
+
+.scan-qr-camera-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #111;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.scan-qr-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scan-qr-camera-wrap .btn-primary-pill {
+  position: absolute;
+  bottom: 14px;
+}
+
+.scan-qr-manual {
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maig-pin--current {
+    animation: none;
+  }
+
+  .maig-vehicle__arrow,
+  .map-tool-btn {
+    transition: none;
+  }
+}

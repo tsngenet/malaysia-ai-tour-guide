@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { DEFAULT_TOUR_ID, getTourById, fetchTourByIdOrCodeAsync } from '../data/tours.js';
 import { BrandLogo } from './common/BrandLogo.jsx';
 import { IconArrowRight, IconMapPin, IconListen, IconAsk, IconShare } from './common/Icons.jsx';
+import { ScanQrModal } from './ScanQrModal.jsx';
 
 export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenOperator, onOpenDriver }) {
   const [showCodeInput, setShowCodeInput] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
   const [inputCode, setInputCode] = useState('');
   const [error, setError] = useState('');
   const [isCheckingCode, setIsCheckingCode] = useState(false);
@@ -35,9 +37,9 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
   }
 
   return (
-    <div className="landing-screen-wrap">
+    <div className={`landing-screen-wrap${showQrScanner ? ' landing-modal-open' : ''}`}>
       {/* 1. Clean Top Header */}
-      <header className="landing-navbar">
+      <header className="landing-navbar" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <BrandLogo variant="header" />
         <button
           type="button"
@@ -49,7 +51,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       </header>
 
       {/* 2. Hero Section */}
-      <section className="landing-hero-section">
+      <section className="landing-hero-section" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <div className="landing-hero-backdrop" />
         <div className="landing-hero-content">
           <span className="landing-badge">LIVE PASSENGER COMPANION</span>
@@ -76,6 +78,15 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
             >
               <span>START YOUR JOURNEY</span>
               <IconArrowRight size={20} />
+            </button>
+
+            <button
+              type="button"
+              className="btn-secondary-pill landing-btn-secondary"
+              onClick={() => setShowQrScanner(true)}
+              data-testid="scan-qr-open"
+            >
+              SCAN QR CODE
             </button>
 
             <button
@@ -115,7 +126,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       </section>
 
       {/* 3. Four Simple Product Ideas / Pillars */}
-      <section className="landing-pillars-section">
+      <section className="landing-pillars-section" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <div className="pillars-grid">
           <div className="pillar-item">
             <div className="pillar-icon-circle">
@@ -152,15 +163,25 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       </section>
 
       {/* 4. Grounded Value Summary */}
-      <section className="landing-promise-section">
+      <section className="landing-promise-section" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <p className="landing-promise-quote">
           "Designed specifically for passengers inside tour vans and private-hire vehicles.
           Hands-free audio, battery-friendly geolocation, and verified Malaysian cultural stories."
         </p>
       </section>
 
+      {showQrScanner && (
+        <ScanQrModal
+          onClose={() => setShowQrScanner(false)}
+          onTourCode={(code) => {
+            setShowQrScanner(false);
+            onStartTourWithCode(code);
+          }}
+        />
+      )}
+
       {/* 5. Clean Footer */}
-      <footer className="landing-footer-block">
+      <footer className="landing-footer-block" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <p className="footer-motto">Every journey adds to the knowledge.</p>
         <div className="footer-links-row">
           <button type="button" className="btn-footer-link" onClick={onOpenDriver}>Driver workspace · My map</button>

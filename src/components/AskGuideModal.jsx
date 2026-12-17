@@ -1,18 +1,159 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getTranslation } from '../lib/i18n.js';
 import { getGroundedKnowledgeText } from '../data/knowledge.js';
-import { generateGroundedAnswer } from '../lib/guideQAFallback.js';
+import { generateGroundedAnswer, stopOverviewForQuestion } from '../lib/guideQAFallback.js';
 import {plannedTourContext,answerItineraryQuestion} from '../lib/itineraryAssistant.js';
+import {
+  createSpeechRecognition,
+  isSpeechRecognitionSupported,
+  speakText,
+  stopSpeaking,
+  fetchServerSpeech
+} from '../lib/voice.js';
 import { IconSend, IconClose, IconAsk } from './common/Icons.jsx';
 
-export function AskGuideModal({ currentStop, tour, language, onClose }) {
+export function AskGuideModal({ currentStop, tour, language, locationContext = null, onClose }) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [answerSource, setAnswerSource] = useState('prepared');
-  // Firebase Hosting is static; only contact a guide API after a real backend is configured.
-  const hasLiveGuideApi = import.meta.env.VITE_GUIDE_API_ENABLED === 'true';
+  const [micState, setMicState] = useState('idle');
+  const [answerSpeaking, setAnswerSpeaking] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(null);
+  const recognitionRef = useRef(null);
+  const usedMicRef = useRef(false);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
+  const historyRef = useRef([]);
+  const sessionIdRef = useRef(`ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+
+  useEffect(() => {
+    historyRef.current = [];
+  }, [currentStop?.placeId, currentStop?.stopId]);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      try {
+        recognitionRef.current?.abort?.();
+      } catch {
+        // ignore
+      }
+      if (audioRef.current) {
+        try {
+          audioRef.current.pause();
+        } catch {
+          // ignore
+        }
+      }
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    };
+  }, []);
+
+  function stopAnswerAudio() {
+    stopSpeaking();
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+      } catch {
+        // ignore
+      }
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setAnswerSpeaking(false);
+  }
+
+  async function speakAnswerText(text) {
+    if (!text) return;
+    stopSpeaking();
+    stopAnswerAudio();
+    setAnswerSpeaking(true);
+    const server = await fetchServerSpeech(text, language);
+    if (server) {
+      setVoiceMode('elevenlabs');
+      audioUrlRef.current = server.url;
+      const audio = new Audio(server.url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        setAnswerSpeaking(false);
+        URL.revokeObjectURL(server.url);
+        audioUrlRef.current = null;
+        audioRef.current = null;
+      };
+      audio.onerror = () => {
+        setAnswerSpeaking(false);
+        setVoiceMode('browser');
+        speakText(text, language, { onEnd: () => setAnswerSpeaking(false) });
+      };
+      try {
+        await audio.play();
+      } catch {
+        setAnswerSpeaking(false);
+        setVoiceMode('browser');
+        speakText(text, language, { onEnd: () => setAnswerSpeaking(false) });
+      }
+      return;
+    }
+    setVoiceMode('browser');
+    const ok = speakText(text, language, { onEnd: () => setAnswerSpeaking(false) });
+    if (!ok) {
+      setAnswerSpeaking(false);
+      setVoiceMode(null);
+    }
+  }
+
+  function deliverAnswer(text, source) {
+    setAnswer(text);
+    setAnswerSource(source);
+    if (usedMicRef.current && text) {
+      usedMicRef.current = false;
+      speakAnswerText(text);
+    }
+  }
+
+  function startMic() {
+    if (!isSpeechRecognitionSupported()) {
+      setMicState('unsupported');
+      return;
+    }
+    try {
+      const rec = createSpeechRecognition(language, {
+        onResult: (transcript) => {
+          setQuestion(transcript);
+          usedMicRef.current = true;
+          handleAsk(transcript);
+        },
+        onError: () => setMicState('idle'),
+        onEnd: () => setMicState('idle')
+      });
+      if (!rec) {
+        setMicState('unsupported');
+        return;
+      }
+      recognitionRef.current = rec;
+      setMicState('listening');
+      rec.start();
+    } catch {
+      setMicState('idle');
+    }
+  }
+
+  function stopMic() {
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {
+      // ignore
+    }
+    setMicState('idle');
+  }
+  // Enabled by default so Cloudflare Pages Functions serve live AI; static
+  // hosting is detected safely by the JSON content-type check and falls back.
+  const hasLiveGuideApi = import.meta.env.VITE_GUIDE_API_ENABLED !== 'false';
 
   const t = (k) => getTranslation(language, k);
 
@@ -64,21 +205,27 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
       ? getGroundedKnowledgeText(currentStop.placeId, language)
       : '';
 
+    const stopOverview = stopOverviewForQuestion(query, currentStop);
     try {
       const routeAnswer=answerItineraryQuestion(query,plannedTourContext(tour,currentStop,language),language);
-      if(routeAnswer){setAnswerSource('itinerary');setAnswer(routeAnswer);return;}
+      if(routeAnswer){deliverAnswer(routeAnswer,'itinerary');return;}
       if (!hasLiveGuideApi) {
         // Production's Hosting rewrite serves HTML at /api/ask; do not make a fake API call.
-        setAnswerSource('prepared');
-        setAnswer(generateGroundedAnswer({
+        deliverAnswer(stopOverview || generateGroundedAnswer({
           question: query,
           placeName: currentStop?.name || '',
           stop: currentStop,
           knowledgeContext,
           language
-        }));
+        }), 'prepared');
         return;
       }
+      const itinerary = Array.isArray(tour?.stops)
+        ? tour.stops.slice(0, 30).map((s, i) => ({
+            order: i + 1,
+            title: s.name || s.title?.[language] || s.title?.en || s.attractionId || `Stop ${i + 1}`
+          }))
+        : [];
       const res = await fetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -88,7 +235,12 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
           placeId: currentStop?.placeId || null,
           tourId: tour?.tourId || 'kl-putrajaya-melaka-day-tour',
           language,
-          knowledgeContext
+          knowledgeContext,
+          currentStop: currentStop?.name || null,
+          itinerary,
+          location: locationContext,
+          history: historyRef.current.slice(-10),
+          sessionId: sessionIdRef.current
         })
       });
 
@@ -96,26 +248,30 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         if (data.answer) {
+          const prepared = data.provider === 'local-fallback' || data.fallback === true || data.live === false;
+          const responseText = (prepared && stopOverview) || data.answer;
           // A worker that has no provider key (or whose provider call failed)
           // answers from its own grounded knowledge. Label it as prepared notes
           // so the passenger never sees it presented as a live AI response.
-          setAnswerSource(data.provider === 'local-fallback' ? 'prepared' : 'server');
-          setAnswer(data.answer);
+          historyRef.current = [
+            ...historyRef.current,
+            { role: 'user', content: query },
+            { role: 'assistant', content: responseText }
+          ].slice(-12);
+          deliverAnswer(responseText, prepared ? 'prepared' : 'server');
           return;
         }
       }
       throw new Error('API server fallback');
     } catch {
       // Reliable client-side grounded knowledge answer (covers offline/static hosting)
-      const fallbackAns = generateGroundedAnswer({
+      deliverAnswer(stopOverview || generateGroundedAnswer({
         question: query,
         placeName: currentStop?.name || '',
         stop: currentStop,
         knowledgeContext,
         language
-      });
-      setAnswerSource('prepared');
-      setAnswer(fallbackAns);
+      }), 'prepared');
     } finally {
       setLoading(false);
     }
@@ -186,7 +342,28 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
               {answerSource === 'prepared' && (
                 <p className="modal-sub">This is prepared tour information, not a live AI answer. Verify current hours, prices and visitor rules with the venue.</p>
               )}
+              <div className="guide-answer-actions">
+                <button
+                  type="button"
+                  className="guide-listen-btn"
+                  onClick={() => (answerSpeaking ? stopAnswerAudio() : speakAnswerText(answer))}
+                >
+                  {answerSpeaking ? 'Stop audio' : 'Listen to answer'}
+                </button>
+                {voiceMode && (
+                  <span className="modal-sub" data-testid="voice-mode-label">
+                    {voiceMode === 'elevenlabs'
+                      ? 'Voice: ElevenLabs (server-side)'
+                      : 'Voice: browser speech (server fallback)'}
+                  </span>
+                )}
+              </div>
             </div>
+          )}
+          {micState === 'unsupported' && (
+            <p className="modal-sub" role="status">
+              Microphone questions are not available in this browser. Type your question instead.
+            </p>
           )}
         </div>
 
@@ -208,6 +385,15 @@ export function AskGuideModal({ currentStop, tour, language, onClose }) {
               disabled={loading}
               autoFocus
             />
+            <button
+              type="button"
+              className="btn-mic-question"
+              aria-label="Ask with microphone"
+              aria-pressed={micState === 'listening'}
+              onClick={micState === 'listening' ? stopMic : startMic}
+            >
+              {micState === 'listening' ? 'Listening…' : 'Mic'}
+            </button>
             <button
               type="submit"
               disabled={loading || !question.trim()}

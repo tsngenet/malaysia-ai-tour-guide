@@ -128,3 +128,10 @@ export function generateGroundedAnswer({ question = '', placeName = '', stop = n
 
   return `${placeName || 'This landmark'} is one of Malaysia’s celebrated heritage stops. Feel free to explore, listen to the guide audio, or ask about amenities and photo spots anytime!`;
 }
+
+// Match common spoken and phone-keyboard questions only when asking about this stop.
+export function stopOverviewForQuestion(question, stop) {
+  const q = String(question || '').trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+  const overview = /^(?:what(?:'s| is|s) (?:so )?special(?: about (?:this (?:place|stop|landmark)|it|here))?|what should i know(?: about (?:this (?:place|stop)|it))?|tell me about (?:this|the) (?:place|stop)|apa yang (?:istimewa|menarik)(?: di sini)?)[?.!]*$/.test(q);
+  return overview ? stop?.narration || stop?.shortIntro || '' : '';
+}

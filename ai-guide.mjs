@@ -62,9 +62,18 @@ function setCachedAi(key, value) {
  * 2. OpenAI-compatible / Custom endpoint via AI_ENDPOINT + AI_API_KEY
  * 3. Graceful Grounded Fallback: Provides reliable answers from vetted knowledge store
  */
-export async function generateAiGuideResponse({ question, place, placeId, tourId, language = 'en', knowledgeContext = '' }, env) {
+export async function generateAiGuideResponse({ question, place, placeId, tourId, currentStop = '', itinerary = [], location = null, journeyStopIndex = null, journeyStopCount = null, language = 'en', knowledgeContext = '' }, env) {
   const startedAt = Date.now();
-  const cacheKey = `${language}::${String(place || '').toLowerCase()}::${question.toLowerCase()}::${String(knowledgeContext).slice(0, 120)}`;
+  const groundingKey = [
+    placeId || '',
+    tourId || '',
+    currentStop || '',
+    location ? `${location.lat ?? ''},${location.lng ?? ''},${location.currentStatus || ''}` : '',
+    journeyStopIndex ?? '',
+    journeyStopCount ?? '',
+    Array.isArray(itinerary) ? itinerary.map((s) => `${s.order ?? ''}:${s.title || ''}${s.current ? '*' : ''}`).join('|') : ''
+  ].join('~');
+  const cacheKey = `${language}::${String(place || '').toLowerCase()}::${question.toLowerCase()}::${String(knowledgeContext).slice(0, 120)}::${groundingKey.slice(0, 200)}`;
   const cached = getCachedAi(cacheKey);
   if (cached) {
     return { answer: cached.answer, cached: true, provider: cached.provider, ttsLang: ttsLangFor(language), elapsedMs: 0 };
@@ -76,9 +85,26 @@ export async function generateAiGuideResponse({ question, place, placeId, tourId
     ? `\n\nApproved Site Knowledge & Driver Observations:\n${knowledgeContext}`
     : '';
 
+  const groundingLines = [];
+  if (tourId) groundingLines.push(`Tour: ${tourId}`);
+  if (placeId) groundingLines.push(`Current stop placeId: ${placeId}`);
+  if (currentStop) groundingLines.push(`Current itinerary stop: ${currentStop}`);
+  if (Number.isFinite(journeyStopIndex) && Number.isFinite(journeyStopCount)) {
+    groundingLines.push(`Journey progress: stop ${journeyStopIndex + 1} of ${journeyStopCount}`);
+  }
+  if (Array.isArray(itinerary) && itinerary.length > 0) {
+    groundingLines.push(`Passenger itinerary: ${itinerary.map((s) => `${s.order ?? '?'}. ${s.title}${s.current ? ' (current)' : ''}`).join('; ')}`);
+  }
+  if (location && (location.lat != null || location.currentStatus)) {
+    groundingLines.push(`Passenger location context: ${location.currentStatus || 'moving'}${location.lat != null && location.lng != null ? ` at ${Number(location.lat).toFixed(5)},${Number(location.lng).toFixed(5)}` : ''}`);
+  }
+  const groundingBlock = groundingLines.length
+    ? `\n\nJourney grounding (use for "where am I", "what is next", and "what should I look out for":\n${groundingLines.join('\n')})`
+    : '';
+
   const systemInstruction = `You are the Malaysia AI Interactive Guide (MAIG) passenger assistant for tourists travelling in a vehicle across Malaysia.
 Current stop: "${place || 'Malaysia'}".
-Passenger language: "${language}".${contextBlock}
+Passenger language: "${language}".${groundingBlock}${contextBlock}
 Instructions:
 - Provide an informative, welcoming, and concise response (under 120 words) tailored to a passenger on the road.
 - Prioritise the supplied approved site knowledge above.

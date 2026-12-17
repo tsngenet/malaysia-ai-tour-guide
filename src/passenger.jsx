@@ -5,6 +5,7 @@ import { writeBatch, doc, getDocFromServer, onSnapshot, setDoc, serverTimestamp 
 import { auth, db } from './lib/firebase.js';
 import './passenger.css';
 import { PassengerRouteMap } from './PassengerRouteMap.jsx';
+import { PassengerLive } from './PassengerLive.jsx';
 import { AgencyInbox } from './AgencyInbox.jsx';
 
 const PASSENGER_LANGS = [
@@ -654,7 +655,7 @@ function Passenger() {
               const route = await routePromise;
               if (route?.stops) lastStopsRef.current = route.stops.map((s) => ({ title: s.title }));
               if (current() && version === seq && route) {
-                set({ status: 'live', route, index: trip.index, reconnecting: '' });
+                set({ status: 'live', route, index: trip.index, reconnecting: '', sid, uid: user.uid });
               }
             } catch {
               routePromise = null;
@@ -751,7 +752,7 @@ function Passenger() {
               {view.reconnecting}
             </div>
           )}
-          <Live route={view.route} index={view.index} lang={lang} />
+          <PassengerLive route={view.route} index={view.index} lang={lang} sid={view.sid} uid={view.uid} />
         </>
       ) : view.status === 'ended' ? (
         <Feedback {...view} />

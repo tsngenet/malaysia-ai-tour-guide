@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { DEFAULT_TOUR_ID, getTourById, fetchTourByIdOrCodeAsync } from '../data/tours.js';
 import { BrandLogo } from './common/BrandLogo.jsx';
 import { IconArrowRight, IconMapPin, IconListen, IconAsk, IconShare } from './common/Icons.jsx';
+import { ScanQrModal } from './ScanQrModal.jsx';
 
 export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenOperator, onOpenDriver }) {
   const [showCodeInput, setShowCodeInput] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
   const [inputCode, setInputCode] = useState('');
   const [error, setError] = useState('');
   const [isCheckingCode, setIsCheckingCode] = useState(false);
@@ -76,6 +78,15 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
             >
               <span>START YOUR JOURNEY</span>
               <IconArrowRight size={20} />
+            </button>
+
+            <button
+              type="button"
+              className="btn-secondary-pill landing-btn-secondary"
+              onClick={() => setShowQrScanner(true)}
+              data-testid="scan-qr-open"
+            >
+              SCAN QR CODE
             </button>
 
             <button
@@ -158,6 +169,16 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
           Hands-free audio, battery-friendly geolocation, and verified Malaysian cultural stories."
         </p>
       </section>
+
+      {showQrScanner && (
+        <ScanQrModal
+          onClose={() => setShowQrScanner(false)}
+          onTourCode={(code) => {
+            setShowQrScanner(false);
+            onStartTourWithCode(code);
+          }}
+        />
+      )}
 
       {/* 5. Clean Footer */}
       <footer className="landing-footer-block">

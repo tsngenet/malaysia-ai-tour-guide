@@ -681,6 +681,19 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/departures/$(sid)).data.driver == request.auth.uid;
         allow get: if driver() || (member() && session().status == 'active');
       }
+      match /live/{id} {
+        allow read: if id == 'vehicle' && session().status == 'active' && (member() || driver());
+        allow create, update: if id == 'vehicle' && driver() && session().status == 'active'
+          && request.resource.data.keys().hasOnly(['lat','lng','heading','accuracy','speed','updatedAt','driver'])
+          && request.resource.data.driver == request.auth.uid
+          && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+          && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+          && request.resource.data.heading is number && request.resource.data.heading >= 0 && request.resource.data.heading <= 360
+          && request.resource.data.accuracy is number && request.resource.data.accuracy >= 0
+          && request.resource.data.speed is number && request.resource.data.speed >= 0
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if id == 'vehicle' && driver();
+      }
       match /members/{uid} {
         allow get: if passengerOwn(uid);
         allow create: if passengerOwn(uid) && session().status == 'active'

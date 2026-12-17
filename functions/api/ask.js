@@ -64,10 +64,32 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  const itinerary = Array.isArray(body.itinerary)
+    ? body.itinerary.slice(0, 30).map((s) => ({
+        order: Number.isFinite(s?.order) ? s.order : null,
+        title: typeof s?.title === 'string' ? s.title.slice(0, 120) : '',
+        current: s?.current === true
+      })).filter((s) => s.title)
+    : [];
+  const location = body.location && typeof body.location === 'object'
+    ? {
+        lat: Number.isFinite(body.location.lat) ? body.location.lat : null,
+        lng: Number.isFinite(body.location.lng) ? body.location.lng : null,
+        currentStatus: typeof body.location.currentStatus === 'string' ? body.location.currentStatus.slice(0, 40) : null
+      }
+    : null;
+
   try {
     const answer = await generateAiGuideResponse({
       question,
       place: typeof body.place === 'string' ? body.place : '',
+      placeId: typeof body.placeId === 'string' ? body.placeId : '',
+      tourId: typeof body.tourId === 'string' ? body.tourId : '',
+      currentStop: typeof body.currentStop === 'string' ? body.currentStop : '',
+      itinerary,
+      location,
+      journeyStopIndex: Number.isFinite(body.journeyStopIndex) ? body.journeyStopIndex : null,
+      journeyStopCount: Number.isFinite(body.journeyStopCount) ? body.journeyStopCount : null,
       language: typeof body.language === 'string' ? body.language : 'en',
       knowledgeContext: typeof body.knowledgeContext === 'string' ? body.knowledgeContext : ''
     }, env);

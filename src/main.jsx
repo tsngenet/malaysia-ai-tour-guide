@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, useCallback, lazy, Suspense } from
 import { createRoot } from 'react-dom/client';
 import { TOURS, DEFAULT_TOUR_ID, getTourById, getToursStore, fetchTourByIdOrCodeAsync } from './data/tours.js';
 import { createArrivalState, evaluateJourneyProgress, JOURNEY_STATUS } from './lib/journeyEngine.js';
+import { speechEngine } from './lib/speechEngine.js';
 import { getTranslation } from './lib/i18n.js';
 import { LandingPage } from './components/LandingPage.jsx';
 import { WelcomeScreen } from './components/WelcomeScreen.jsx';
@@ -110,6 +111,15 @@ function App() {
   const [showAsk, setShowAsk] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showItinerary, setShowItinerary] = useState(false);
+  const [askStop, setAskStop] = useState(null);
+  const [arrivalNotice, setArrivalNotice] = useState(null);
+  const [autoNarration, setAutoNarration] = useState(() => {
+    try {
+      return window.localStorage.getItem('maig_auto_narration') !== 'off';
+    } catch {
+      return true;
+    }
+  });
 
   // On mount: resolve remote tour or invalid code (Requirement 9)
   useEffect(() => {
@@ -265,9 +275,17 @@ function App() {
   // automatically when the active stop changes, and a fresh object is created
   // whenever the tour changes so a held HERE never leaks across journeys.
   const arrivalStateRef = React.useRef(createArrivalState());
+  const announcedRef = React.useRef(new Set());
+  const arrivedStopRef = React.useRef(null);
+  const lastStopIdRef = React.useRef(null);
   useEffect(() => {
     arrivalStateRef.current = createArrivalState();
+    announcedRef.current = new Set();
+    arrivedStopRef.current = null;
+    lastStopIdRef.current = null;
+    setArrivalNotice(null);
   }, [activeTour.id]);
+
   const journeyState = useMemo(() => {
     return evaluateJourneyProgress({
       currentPos: pos,
@@ -278,6 +296,69 @@ function App() {
       arrivalState: arrivalStateRef.current
     });
   }, [pos, activeTour.stops, activeTour.id, currentStopIndex, visitedStopIds, language]);
+
+  // Automatic arrival: announce once per stop (hysteresis prevents GPS jitter
+  // from re-triggering) and advance only after a genuine departure.
+  useEffect(() => {
+    const stop = journeyState.currentStop;
+    const stopId = stop?.stopId || null;
+    const status = journeyState.currentStatus;
+
+    if (stopId !== lastStopIdRef.current) {
+      lastStopIdRef.current = stopId;
+      setArrivalNotice(null);
+    }
+
+    if (status === JOURNEY_STATUS.HERE && stopId) {
+      arrivedStopRef.current = stopId;
+      if (!announcedRef.current.has(stopId)) {
+        announcedRef.current.add(stopId);
+        setArrivalNotice({ stopId, title: stop.name });
+        if (autoNarration) {
+          const text = `${stop.name}. ${stop.narration || stop.shortIntro || ''}`;
+          speechEngine.speak(text, language);
+        }
+      }
+    } else if (
+      arrivedStopRef.current === stopId &&
+      status === JOURNEY_STATUS.UPCOMING &&
+      journeyState.nextStop
+    ) {
+      arrivedStopRef.current = null;
+      if (stopId) {
+        setVisitedStopIds(prev => new Set([...prev, stopId]));
+      }
+      setCurrentStopIndex(idx => (idx + 1 < activeTour.stops.length ? idx + 1 : idx));
+    }
+  }, [journeyState.currentStatus, journeyState.currentStop?.stopId, journeyState.nextStop?.stopId, journeyState.currentStop?.name, autoNarration, language, activeTour.stops.length]);
+
+  const toggleAutoNarration = useCallback(() => {
+    setAutoNarration((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('maig_auto_narration', next ? 'on' : 'off');
+      } catch {
+        // Storage may be unavailable in private mode.
+      }
+      return next;
+    });
+  }, []);
+
+  const replayNarration = useCallback(() => {
+    const stop = journeyState.currentStop;
+    if (!stop) return;
+    speechEngine.speak(`${stop.name}. ${stop.narration || stop.shortIntro || ''}`, language);
+  }, [journeyState.currentStop, language]);
+
+  const openAskForStop = useCallback((stopArg) => {
+    const isStopObject =
+      stopArg &&
+      typeof stopArg === 'object' &&
+      !(typeof Event !== 'undefined' && stopArg instanceof Event) &&
+      (stopArg.stopId || stopArg.placeId || stopArg.id);
+    setAskStop(isStopObject ? stopArg : null);
+    setShowAsk(true);
+  }, []);
 
   // Start Location Watcher
   function startLocationTracking() {
@@ -435,7 +516,12 @@ function App() {
           nextStop={journeyState.nextStop}
           language={language}
           isGpsActive={isGpsActive}
-          onOpenAsk={() => setShowAsk(true)}
+          userPosition={pos}
+          autoNarration={autoNarration}
+          onToggleAutoNarration={toggleAutoNarration}
+          onReplayNarration={replayNarration}
+          arrivalNotice={arrivalNotice}
+          onOpenAsk={openAskForStop}
           onOpenShare={() => setShowShare(true)}
           onOpenItinerary={() => setShowItinerary(true)}
           onNextStop={handleNextStop}
@@ -518,9 +604,10 @@ function App() {
       {/* Modals & Drawers */}
       {showAsk && (
         <AskGuideModal
-          currentStop={journeyState.currentStop}
+          currentStop={askStop || journeyState.currentStop}
           tour={activeTour}
           language={language}
+          locationContext={pos ? { lat: pos.lat, lng: pos.lng, currentStatus: journeyState.currentStatus } : null}
           onClose={() => setShowAsk(false)}
         />
       )}

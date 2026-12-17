@@ -4,6 +4,7 @@ import {writeBatch, doc, onSnapshot, runTransaction, serverTimestamp, Timestamp,
 import {auth, db} from './lib/firebase.js';
 import {serializePublishedTourStops} from './lib/tourSerialization.js';
 import {ATTRACTIONS} from './data/attractions.js';
+import {startDriverLocationPublisher} from './lib/liveVehicle.js';
 
 export function DepartureControl({tour, uid}) {
   const [pointer,setPointer] = useState(null), [trip,setTrip] = useState(null);
@@ -16,6 +17,11 @@ export function DepartureControl({tour, uid}) {
     setTrip(null);
     if (pointer) return onSnapshot(doc(db,'departures',pointer.sessionId), s=>setTrip(s.data()), e=>setError(e.message));
   }, [pointer]);
+  const liveSessionId = trip?.status === 'active' && pointer?.sessionId && trip?.driver === uid ? pointer.sessionId : null;
+  useEffect(() => {
+    if (!liveSessionId || !uid) return undefined;
+    return startDriverLocationPublisher({ sessionId: liveSessionId, driverUid: uid });
+  }, [liveSessionId, uid]);
   const link = pointer && location.origin + '/passenger.html#join/' + pointer.invite;
   useEffect(()=>{
     let current=true; setQr('');

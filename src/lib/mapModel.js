@@ -161,11 +161,29 @@ export function formatRouteDistanceLabel(meters, isRoadRoute) {
   return `${prefix} · ${(meters / 1000).toFixed(1)} km`;
 }
 
+// Leaflet, /api/route and the local route cache all use [lat, lng].
+// Keep this separate from raw OSRM / GeoJSON, which is [lng, lat].
+function mapPoint(point) {
+  if (!Array.isArray(point)) return toCoordinate(point);
+  return toCoordinate({ lat: point[0], lng: point[1] });
+}
+
+export function normalizeMapRoute(geometry) {
+  if (!Array.isArray(geometry) || geometry.length < 2) return [];
+  const points = [];
+  for (const item of geometry) {
+    const coord = mapPoint(item);
+    if (!coord) return [];
+    points.push([coord.lat, coord.lng]);
+  }
+  return points;
+}
+
 export function polylineLengthMeters(coords) {
   if (!Array.isArray(coords) || coords.length < 2) return 0;
   let total = 0;
   for (let i = 1; i < coords.length; i += 1) {
-    const d = haversineMeters(coords[i - 1], coords[i]);
+    const d = haversineMeters(mapPoint(coords[i - 1]), mapPoint(coords[i]));
     if (Number.isFinite(d)) total += d;
   }
   return total;

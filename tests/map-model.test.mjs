@@ -99,3 +99,31 @@ test('stopState marks visited, current and upcoming in itinerary order', () => {
   assert.equal(stopState(1, 1), 'current');
   assert.equal(stopState(2, 1), 'upcoming');
 });
+
+test('Pages route, Leaflet and saved geometry keep Malaysian points in the same order', async (t) => {
+  const { onRequestPost } = await import('../functions/api/route.js');
+  const { normalizeMapRoute, polylineLengthMeters } = await import('../src/lib/mapModel.js');
+  const points = [[3.139, 101.6869], [3.148, 101.6869]];
+  const osrm = [[101.6869, 3.139], [101.687, 3.144], [101.6869, 3.148]];
+  let upstream;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    upstream = String(url);
+    return Response.json({ routes: [{ geometry: { coordinates: osrm } }] });
+  });
+  const request = new Request('https://example.test/api/route', {
+    method: 'POST', body: JSON.stringify({ points })
+  });
+  const response = await onRequestPost({ request });
+  assert.equal(response.status, 200);
+  assert.match(upstream, /101\.68690,3\.13900;101\.68690,3\.14800/);
+  const route = normalizeMapRoute((await response.json()).geometry);
+  assert.deepEqual(route, [points[0], [3.144, 101.687], points[1]]);
+  assert.deepEqual(normalizeMapRoute(JSON.parse(JSON.stringify(route))), route);
+  for (const coords of [route, points]) {
+    const distance = polylineLengthMeters(coords);
+    assert.ok(distance > 990 && distance < 1020);
+  }
+  assert.deepEqual(normalizeMapRoute([[3, 40], [4, 41]]), [[3, 40], [4, 41]]);
+  assert.deepEqual(normalizeMapRoute([[3, 101], [91, 4], [4, 102]]), []);
+  assert.deepEqual(normalizeMapRoute(null), []);
+});

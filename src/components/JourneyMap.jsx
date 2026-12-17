@@ -12,7 +12,7 @@ import {
   normalizeStops,
   clusterStops,
   polylineForStops,
-  normalizeRouteGeometry,
+  normalizeMapRoute,
   routeCacheKey,
   toCoordinate,
   pickLocalized,
@@ -23,7 +23,7 @@ import {
 import { speakText, stopSpeaking, ttsLangFor } from '../lib/voice.js';
 
 const DEFAULT_CENTER = [4.2105, 101.9758];
-const ROUTE_STORAGE_PREFIX = 'maig_route_v1_';
+const ROUTE_STORAGE_PREFIX = 'maig_route_v2_';
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -46,7 +46,7 @@ function readCachedRoute(key) {
     const raw = window.localStorage.getItem(ROUTE_STORAGE_PREFIX + key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    const geometry = normalizeRouteGeometry(parsed?.geometry);
+    const geometry = normalizeMapRoute(parsed?.geometry);
     return geometry.length >= 2 ? geometry : null;
   } catch {
     return null;
@@ -236,7 +236,10 @@ export function JourneyMap({
       return undefined;
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => {
+      controller.abort();
+      setRoute({ coords: fallback, source: 'fallback', loading: false });
+    }, 12000);
     fetch('/api/route', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -246,7 +249,7 @@ export function JourneyMap({
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('route-unavailable'))))
       .then((data) => {
         if (controller.signal.aborted) return;
-        const geometry = normalizeRouteGeometry(data?.geometry);
+        const geometry = normalizeMapRoute(data?.geometry);
         if (geometry.length >= 2) {
           writeCachedRoute(key, geometry);
           setRoute({ coords: geometry, source: 'road', loading: false });

@@ -5,7 +5,7 @@ const TILE_MAX_ENTRIES=180;
 const PRECACHE=/*__PRECACHE_START__*/['/index.html','/manifest.webmanifest','/favicon.svg']/*__PRECACHE_END__*/;
 const STATIC=new Set(PRECACHE);
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(PRECACHE.map(url=>new Request(url,{cache:'reload',credentials:'omit'})))));
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(PRECACHE.map(url=>new Request(url,{cache:'reload',credentials:'same-origin',redirect:'error'})))));
   // An update waits for existing tabs to close; do not replace a running recorder's app shell.
 });
 self.addEventListener('activate',event=>{

@@ -101,3 +101,11 @@ test('public serialization strips nested draft and unsupported rule fields',()=>
  assert.deepEqual(approved.heroVisual,{type:'photo',imageUrl:'https://example.test/photo.jpg'});
  assert.deepEqual(approved.poiRef.summary,{en:'unreviewed'});
 });
+
+test('duplicate random draws do not repeat recent short codes', async (t) => {
+  const { generateTourCode } = await import('../src/lib/scheduleEngine.js');
+  t.mock.method(globalThis.crypto, 'getRandomValues', (buffer) => buffer.fill(17));
+  const codes = Array.from({length: 100}, () => generateTourCode(new Date(2026, 11, 18)));
+  assert.equal(new Set(codes).size, 100);
+  assert.ok(codes.every(code => /^MYTG-20261218-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/.test(code)));
+});

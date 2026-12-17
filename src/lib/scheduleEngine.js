@@ -8,6 +8,10 @@
 import { distanceMetres } from './distance.js';
 import { ATTRACTIONS } from '../data/attractions.js';
 
+// Protect against repeats within a driver session. Server-side IDs remain authoritative.
+const recentCodes = new Set();
+const maxRecentCodes = 2048;
+
 /**
  * Generates collision-resistant human-readable tour code.
  * Format: MYTG-YYYYMMDD-XXXX (e.g. MYTG-20261107-H7K2)
@@ -19,12 +23,26 @@ export function generateTourCode(date = new Date(), prefix = 'MYTG') {
 
   // Random 4-character suffix excluding confusing chars: 0, O, 1, I, L
   const chars = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-  let rand = '';
-  for (let i = 0; i < 4; i++) {
-    rand += chars.charAt(Math.floor(Math.random() * chars.length));
+  const space = chars.length ** 4;
+  const draw = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(draw);
+  let value = draw[0] % space;
+  for (let attempt = 0; attempt <= recentCodes.size; attempt++) {
+    let n = value;
+    let suffix = '';
+    for (let i = 0; i < 4; i++) {
+      suffix += chars[n % chars.length];
+      n = Math.floor(n / chars.length);
+    }
+    const code = `${prefix}-${yyyy}${mm}${dd}-${suffix}`;
+    if (!recentCodes.has(code)) {
+      if (recentCodes.size >= maxRecentCodes) recentCodes.delete(recentCodes.keys().next().value);
+      recentCodes.add(code);
+      return code;
+    }
+    value = (value + 1) % space;
   }
-
-  return `${prefix}-${yyyy}${mm}${dd}-${rand}`;
+  throw new Error('Unable to allocate a tour code.');
 }
 
 /**

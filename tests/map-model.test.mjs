@@ -127,3 +127,14 @@ test('Pages route, Leaflet and saved geometry keep Malaysian points in the same 
   assert.deepEqual(normalizeMapRoute([[3, 101], [91, 4], [4, 102]]), []);
   assert.deepEqual(normalizeMapRoute(null), []);
 });
+
+test('spoken and mobile overview questions use the selected map story only', async () => {
+  const { stopOverviewForQuestion } = await import('../src/lib/guideQAFallback.js');
+  const stop = { narration: 'The selected stop story' };
+  for (const question of ["What's special about this stop?", 'What’s special about this stop?',
+      'What is special about this stop?', 'Apa yang menarik di sini?']) {
+    assert.equal(stopOverviewForQuestion(question, stop), stop.narration);
+  }
+  assert.equal(stopOverviewForQuestion('What is special about Batu Caves?', stop), '');
+  assert.equal(stopOverviewForQuestion('What is special about this stop?', null), '');
+});

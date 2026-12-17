@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getTranslation } from '../lib/i18n.js';
 import { getGroundedKnowledgeText } from '../data/knowledge.js';
-import { generateGroundedAnswer } from '../lib/guideQAFallback.js';
+import { generateGroundedAnswer, stopOverviewForQuestion } from '../lib/guideQAFallback.js';
 import {plannedTourContext,answerItineraryQuestion} from '../lib/itineraryAssistant.js';
 import {
   createSpeechRecognition,
@@ -205,9 +205,7 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
       ? getGroundedKnowledgeText(currentStop.placeId, language)
       : '';
 
-    const story = currentStop?.narration || currentStop?.shortIntro;
-    const stopOverview = /what(?:'s| is) special|what should i know|tell me about (?:this|the) (?:place|stop)|apa yang (?:istimewa|menarik)/i.test(query)
-      ? story : '';
+    const stopOverview = stopOverviewForQuestion(query, currentStop);
     try {
       const routeAnswer=answerItineraryQuestion(query,plannedTourContext(tour,currentStop,language),language);
       if(routeAnswer){deliverAnswer(routeAnswer,'itinerary');return;}

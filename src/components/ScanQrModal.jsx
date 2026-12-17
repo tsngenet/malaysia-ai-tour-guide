@@ -5,13 +5,22 @@ import { parseQrPayload, qrTarget } from '../lib/mapModel.js';
 export function ScanQrModal({ onClose, onTourCode }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const sheetRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [mode, setMode] = useState('camera');
   const [manual, setManual] = useState('');
   const [error, setError] = useState('');
   const [scanning, setScanning] = useState(false);
 
   useEffect(() => {
+    sheetRef.current?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onCloseRef.current?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       streamRef.current?.getTracks?.().forEach((track) => track.stop());
     };
   }, []);
@@ -93,7 +102,7 @@ export function ScanQrModal({ onClose, onTourCode }) {
 
   return (
     <div className="modal-backdrop-shell" role="dialog" aria-modal="true" aria-label="Scan QR code">
-      <div className="ask-modal-sheet scan-qr-sheet">
+      <div className="ask-modal-sheet scan-qr-sheet" ref={sheetRef} tabIndex={-1}>
         <header className="modal-sheet-header">
           <div>
             <h2 className="modal-title">Scan QR Code</h2>

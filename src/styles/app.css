@@ -1639,6 +1639,10 @@ h1, h2, h3, h4, p {
   margin: 0;
 }
 
+.landing-modal-open > :not(.modal-backdrop-shell) {
+  visibility: hidden;
+}
+
 /* ================= LANDING SCREEN ================= */
 .landing-screen-wrap {
   width: 100%;

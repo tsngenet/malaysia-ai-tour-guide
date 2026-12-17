@@ -37,9 +37,9 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
   }
 
   return (
-    <div className="landing-screen-wrap">
+    <div className={`landing-screen-wrap${showQrScanner ? ' landing-modal-open' : ''}`}>
       {/* 1. Clean Top Header */}
-      <header className="landing-navbar">
+      <header className="landing-navbar" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <BrandLogo variant="header" />
         <button
           type="button"
@@ -51,7 +51,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       </header>
 
       {/* 2. Hero Section */}
-      <section className="landing-hero-section">
+      <section className="landing-hero-section" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <div className="landing-hero-backdrop" />
         <div className="landing-hero-content">
           <span className="landing-badge">LIVE PASSENGER COMPANION</span>
@@ -126,7 +126,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       </section>
 
       {/* 3. Four Simple Product Ideas / Pillars */}
-      <section className="landing-pillars-section">
+      <section className="landing-pillars-section" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <div className="pillars-grid">
           <div className="pillar-item">
             <div className="pillar-icon-circle">
@@ -163,7 +163,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       </section>
 
       {/* 4. Grounded Value Summary */}
-      <section className="landing-promise-section">
+      <section className="landing-promise-section" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <p className="landing-promise-quote">
           "Designed specifically for passengers inside tour vans and private-hire vehicles.
           Hands-free audio, battery-friendly geolocation, and verified Malaysian cultural stories."
@@ -181,7 +181,7 @@ export function LandingPage({ onStartTourWithCode, onExploreDefaultTour, onOpenO
       )}
 
       {/* 5. Clean Footer */}
-      <footer className="landing-footer-block">
+      <footer className="landing-footer-block" aria-hidden={showQrScanner || undefined} inert={showQrScanner ? '' : undefined}>
         <p className="footer-motto">Every journey adds to the knowledge.</p>
         <div className="footer-links-row">
           <button type="button" className="btn-footer-link" onClick={onOpenDriver}>Driver workspace · My map</button>

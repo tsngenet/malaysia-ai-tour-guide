@@ -71,6 +71,7 @@ export function JourneyMap({
   userPosition = null,
   gpsStatus = 'idle',
   vehicle = null,
+  showDriver = true,
   vehicleError = null,
   onAskAi,
   onSelectStop,
@@ -510,11 +511,19 @@ export function JourneyMap({
     else map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15 });
   }, [userCoord, freshness.vehicle, fitRoute]);
 
+  const centerOnFix = useRef(false);
+  useEffect(() => {
+    if (!centerOnFix.current || !userCoord || !mapRef.current) return;
+    centerOnFix.current = false;
+    mapRef.current.setView([userCoord.lat, userCoord.lng], 15);
+  }, [userCoord]);
+
   const locateMe = useCallback(() => {
     if (userCoord && mapRef.current) {
       mapRef.current.setView([userCoord.lat, userCoord.lng], 15);
       return;
     }
+    centerOnFix.current = true;
     onRequestGps?.();
   }, [userCoord, onRequestGps]);
 
@@ -615,6 +624,8 @@ export function JourneyMap({
             {offline ? 'Offline' : 'Street tiles unavailable'} — pins and saved routes still work.
           </div>
         )}
+        {gpsStatus === 'requesting' && <div className="journey-map__gps-note" role="status">Finding your location…</div>}
+        {gpsStatus === 'unavailable' && <div className="journey-map__gps-note" role="status">Location unavailable. Tap Me to retry.</div>}
         {gpsStatus === 'denied' && (
           <div className="journey-map__gps-note" role="status">
             GPS denied — showing the itinerary map without your position.
@@ -700,7 +711,7 @@ export function JourneyMap({
         >
           Me
         </button>
-        <button
+        {showDriver && <button
           type="button"
           className={`map-tool-btn${followVehicle ? ' is-active' : ''}`}
           aria-label="Follow driver vehicle"
@@ -710,7 +721,7 @@ export function JourneyMap({
           onClick={() => setFollowVehicle((v) => !v)}
         >
           Follow
-        </button>
+        </button>}
         <button
           type="button"
           className="map-tool-btn"
@@ -726,9 +737,9 @@ export function JourneyMap({
         <span className="journey-map__legend-item journey-map__legend-item--current">
           {currentStop ? `Current: ${currentStop.number}. ${pickLocalized(currentStop.titles, language, currentStop.title)}` : 'Current stop'}
         </span>
-        <span className="journey-map__legend-item journey-map__legend-item--vehicle">
+        {showDriver && <span className="journey-map__legend-item journey-map__legend-item--vehicle">
           Driver vehicle
-        </span>
+        </span>}
         <span className="journey-map__legend-item journey-map__legend-item--user">
           Your GPS
         </span>

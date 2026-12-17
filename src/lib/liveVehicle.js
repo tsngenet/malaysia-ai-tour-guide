@@ -119,7 +119,7 @@ export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken
       if (pendingTimer === null) {
         pendingTimer = setTimeout(() => {
           pendingTimer = null;
-          if (!stopped) send({ ...coords });
+          if (!stopped) send(coords);
         }, DRIVER_PUBLISH_MIN_INTERVAL_MS - waited);
       }
       return;

@@ -30,7 +30,7 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
 
   useEffect(() => {
     historyRef.current = [];
-  }, [currentStop?.placeId]);
+  }, [currentStop?.placeId, currentStop?.stopId]);
 
   useEffect(() => {
     return () => {
@@ -205,12 +205,15 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
       ? getGroundedKnowledgeText(currentStop.placeId, language)
       : '';
 
+    const story = currentStop?.narration || currentStop?.shortIntro;
+    const stopOverview = /what(?:'s| is) special|what should i know|tell me about (?:this|the) (?:place|stop)|apa yang (?:istimewa|menarik)/i.test(query)
+      ? story : '';
     try {
       const routeAnswer=answerItineraryQuestion(query,plannedTourContext(tour,currentStop,language),language);
       if(routeAnswer){deliverAnswer(routeAnswer,'itinerary');return;}
       if (!hasLiveGuideApi) {
         // Production's Hosting rewrite serves HTML at /api/ask; do not make a fake API call.
-        deliverAnswer(generateGroundedAnswer({
+        deliverAnswer(stopOverview || generateGroundedAnswer({
           question: query,
           placeName: currentStop?.name || '',
           stop: currentStop,
@@ -247,22 +250,24 @@ export function AskGuideModal({ currentStop, tour, language, locationContext = n
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         if (data.answer) {
+          const prepared = data.provider === 'local-fallback' || data.fallback === true || data.live === false;
+          const responseText = (prepared && stopOverview) || data.answer;
           // A worker that has no provider key (or whose provider call failed)
           // answers from its own grounded knowledge. Label it as prepared notes
           // so the passenger never sees it presented as a live AI response.
           historyRef.current = [
             ...historyRef.current,
             { role: 'user', content: query },
-            { role: 'assistant', content: data.answer }
+            { role: 'assistant', content: responseText }
           ].slice(-12);
-          deliverAnswer(data.answer, data.provider === 'local-fallback' ? 'prepared' : 'server');
+          deliverAnswer(responseText, prepared ? 'prepared' : 'server');
           return;
         }
       }
       throw new Error('API server fallback');
     } catch {
       // Reliable client-side grounded knowledge answer (covers offline/static hosting)
-      deliverAnswer(generateGroundedAnswer({
+      deliverAnswer(stopOverview || generateGroundedAnswer({
         question: query,
         placeName: currentStop?.name || '',
         stop: currentStop,

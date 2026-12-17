@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TOURS, DEFAULT_TOUR_ID, getTourById, getToursStore, fetchTourByIdOrCodeAsync } from './data/tours.js';
-import { createArrivalState, evaluateJourneyProgress, JOURNEY_STATUS } from './lib/journeyEngine.js';
+import { createArrivalState, evaluateJourneyProgress, shouldAdvanceAfterExit, JOURNEY_STATUS } from './lib/journeyEngine.js';
 import { speechEngine } from './lib/speechEngine.js';
 import { getTranslation } from './lib/i18n.js';
 import { LandingPage } from './components/LandingPage.jsx';
@@ -105,7 +105,8 @@ function App() {
   // Geolocation state
   const [pos, setPos] = useState(null);
   const [isGpsActive, setIsGpsActive] = useState(false);
-  const [watchId, setWatchId] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState('idle');
+  const stopGps = React.useRef(() => {});
 
   // Active Modals
   const [showAsk, setShowAsk] = useState(false);
@@ -281,14 +282,16 @@ function App() {
     }
   }, []);
 
-  // Cleanup GPS watcher on unmount
+  // A published tour or a manual journey must never inherit another trip's GPS.
   useEffect(() => {
-    return () => {
-      if (watchId !== null && 'geolocation' in navigator) {
-        navigator.geolocation.clearWatch(watchId);
-      }
-    };
-  }, [watchId]);
+    if (screen !== SCREENS.LIVE_TOUR) {
+      stopGps.current();
+      setPos(null);
+      setIsGpsActive(false);
+      setGpsStatus('idle');
+    }
+  }, [screen]);
+  useEffect(() => () => stopGps.current(), []);
 
   // Evaluate Journey State using Haversine & Configurable Trigger Radii.
   // arrivalStateRef carries the hysteresis for the current journey: it resets
@@ -304,7 +307,9 @@ function App() {
     arrivedStopRef.current = null;
     lastStopIdRef.current = null;
     setArrivalNotice(null);
-  }, [activeTour.id]);
+    setCurrentStopIndex(0);
+    setVisitedStopIds(new Set());
+  }, [activeTour.tourId, activeTour.id]);
 
   const journeyState = useMemo(() => {
     return evaluateJourneyProgress({
@@ -320,12 +325,14 @@ function App() {
   // Automatic arrival: announce once per stop (hysteresis prevents GPS jitter
   // from re-triggering) and advance only after a genuine departure.
   useEffect(() => {
+    if (screen !== SCREENS.LIVE_TOUR || !isGpsActive) return;
     const stop = journeyState.currentStop;
     const stopId = stop?.stopId || null;
     const status = journeyState.currentStatus;
 
     if (stopId !== lastStopIdRef.current) {
       lastStopIdRef.current = stopId;
+      arrivedStopRef.current = null;
       setArrivalNotice(null);
     }
 
@@ -339,18 +346,14 @@ function App() {
           speechEngine.speak(text, language);
         }
       }
-    } else if (
-      arrivedStopRef.current === stopId &&
-      status === JOURNEY_STATUS.UPCOMING &&
-      journeyState.nextStop
-    ) {
+    } else if (shouldAdvanceAfterExit(journeyState, arrivedStopRef.current)) {
       arrivedStopRef.current = null;
       if (stopId) {
         setVisitedStopIds(prev => new Set([...prev, stopId]));
       }
       setCurrentStopIndex(idx => (idx + 1 < activeTour.stops.length ? idx + 1 : idx));
     }
-  }, [journeyState.currentStatus, journeyState.currentStop?.stopId, journeyState.nextStop?.stopId, journeyState.currentStop?.name, autoNarration, language, activeTour.stops.length]);
+  }, [screen, isGpsActive, journeyState.distanceMeters, journeyState.currentStatus, journeyState.currentStop?.stopId, journeyState.nextStop?.stopId, journeyState.currentStop?.name, autoNarration, language, activeTour.stops.length]);
 
   const toggleAutoNarration = useCallback(() => {
     setAutoNarration((prev) => {
@@ -380,39 +383,38 @@ function App() {
     setShowAsk(true);
   }, []);
 
-  // Start Location Watcher
   function startLocationTracking() {
-    if (!('geolocation' in navigator)) {
-      navigateTo(SCREENS.LIVE_TOUR);
+    stopGps.current();
+    if (screen !== SCREENS.LIVE_TOUR) navigateTo(SCREENS.LIVE_TOUR);
+    if (!navigator.geolocation) {
+      setGpsStatus('unavailable');
       return;
     }
-
-    // First one-shot to lock in coordinates immediately
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setPos({ lat: p.coords.latitude, lng: p.coords.longitude });
+    setGpsStatus('requesting');
+    let active = true;
+    let id;
+    stopGps.current = () => {
+      active = false;
+      if (id != null) navigator.geolocation.clearWatch(id);
+      id = null;
+    };
+    const failed = (err) => {
+      if (!active) return;
+      setPos(null);
+      setIsGpsActive(false);
+      setGpsStatus(err?.code === 1 ? 'denied' : 'unavailable');
+      if (err?.code === 1) stopGps.current();
+    };
+    try {
+      id = navigator.geolocation.watchPosition(({ coords }) => {
+        if (!active) return;
+        setPos({ lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy });
         setIsGpsActive(true);
-      },
-      () => {
-        setIsGpsActive(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-
-    // Continuous road watch with minimal battery drain
-    const id = navigator.geolocation.watchPosition(
-      (p) => {
-        setPos({ lat: p.coords.latitude, lng: p.coords.longitude });
-        setIsGpsActive(true);
-      },
-      () => {
-        setIsGpsActive(false);
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
-    );
-
-    setWatchId(id);
-    navigateTo(SCREENS.LIVE_TOUR);
+        setGpsStatus('granted');
+      }, failed, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    } catch (error) {
+      failed(error);
+    }
   }
 
   // Handle stop progression
@@ -536,6 +538,8 @@ function App() {
           nextStop={journeyState.nextStop}
           language={language}
           isGpsActive={isGpsActive}
+          gpsStatus={gpsStatus}
+          onRequestGps={startLocationTracking}
           userPosition={pos}
           autoNarration={autoNarration}
           onToggleAutoNarration={toggleAutoNarration}
@@ -627,7 +631,7 @@ function App() {
           currentStop={askStop || journeyState.currentStop}
           tour={activeTour}
           language={language}
-          locationContext={pos ? { lat: pos.lat, lng: pos.lng, currentStatus: journeyState.currentStatus } : null}
+          locationContext={!askStop && pos ? { currentStatus: journeyState.currentStatus } : null}
           onClose={() => setShowAsk(false)}
         />
       )}

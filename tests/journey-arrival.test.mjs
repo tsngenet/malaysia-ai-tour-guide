@@ -173,3 +173,21 @@ test('a fresh arrivalState (tour change) forgets the previous journey', () => {
   assert.equal(fresh.here, false);
   assert.equal(fresh.stopId, null);
 });
+
+test('main map advances on a measured exit inside the approach zone, never on GPS loss', async () => {
+  const { shouldAdvanceAfterExit } = await import('../src/lib/journeyEngine.js');
+  const a = { stopId: 'pickup', isCustom: true, coordinates: ORIGIN, triggerRadiusMeters: 500 };
+  const stops = [a, { ...a, stopId: 'next' }];
+  const arrivalState = createArrivalState();
+  const at = (meters) => evaluateJourneyProgress({
+    stops, currentPos: meters == null ? null : posAt(meters), arrivalState
+  });
+  assert.equal(shouldAdvanceAfterExit(at(10), 'pickup'), false);
+  assert.equal(shouldAdvanceAfterExit(at(169), 'pickup'), false);
+  const outside = at(190);
+  assert.equal(outside.currentStatus, 'APPROACHING');
+  assert.equal(shouldAdvanceAfterExit(outside, 'pickup'), true);
+  assert.equal(shouldAdvanceAfterExit(outside, 'other'), false);
+  assert.equal(shouldAdvanceAfterExit({ ...outside, nextStop: null }, 'pickup'), false);
+  assert.equal(shouldAdvanceAfterExit(at(null), 'pickup'), false);
+});

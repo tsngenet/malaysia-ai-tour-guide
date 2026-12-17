@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { resolveStopDetails } from '../lib/journeyEngine.js';
 import { getTranslation } from '../lib/i18n.js';
 import { speechEngine } from '../lib/speechEngine.js';
 import { getApprovedPlaceKnowledge } from '../data/knowledge.js';
@@ -18,6 +19,8 @@ export function LiveTourView({
   nextStop,
   language,
   isGpsActive,
+  gpsStatus,
+  onRequestGps,
   userPosition = null,
   autoNarration = true,
   onToggleAutoNarration,
@@ -104,7 +107,7 @@ export function LiveTourView({
           <section className="live-map-tab" data-testid="live-map-tab">
             <div className="live-map-tab__row">
               <span className="live-map-tab__hint">
-                Stop pins follow your itinerary; your dot is your own GPS position.
+                For live vehicle tracking, scan the driver’s departure QR. This map shows your stops and your own location.
               </span>
               {onReplayNarration && (
                 <button
@@ -133,9 +136,11 @@ export function LiveTourView({
               currentIndex={currentStopIndex}
               language={language}
               userPosition={userPosition}
-              gpsStatus={isGpsActive ? 'granted' : 'idle'}
+              gpsStatus={gpsStatus}
+              onRequestGps={onRequestGps}
+              showDriver={false}
               resolveAttraction={getAttractionById}
-              onAskAi={() => onOpenAsk()}
+              onAskAi={(pin) => onOpenAsk(resolveStopDetails(stops[pin.order], language))}
               mapTestId="live-map"
             />
           </section>

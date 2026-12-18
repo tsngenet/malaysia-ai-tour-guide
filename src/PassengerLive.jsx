@@ -231,6 +231,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   const [voiceMode, setVoiceMode] = useState(null);
   const askHistoryRef = useRef([]);
   const planEpoch = useRef(0);
+  const routeKey = plan ? [sid,plan.index,...plan.order].join('|') : null;
   const askSessionIdRef = useRef(`passenger-${String(sid || 'local')}-${Date.now().toString(36)}`);
   const [vehicle, setVehicle] = useState(null);
   const [vehicleError, setVehicleError] = useState(null);
@@ -350,7 +351,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     setAnswer('');
     setAnswerSource(null);
     stopStoryAudio();
-  },[plan]);
+  },[routeKey]);
 
   useEffect(() => {
     setLocalIndex((prev) => (index > prev ? index : prev));
@@ -457,7 +458,12 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     stopStoryAudio();
     stopAnswerAudio();
     setAnswerSpeaking(true);
+    const epoch = planEpoch.current;
     const server = await fetchServerSpeech(text, lang);
+    if (epoch!==planEpoch.current) {
+      if (server?.url) URL.revokeObjectURL(server.url);
+      return;
+    }
     if (server) {
       setVoiceMode('elevenlabs');
       audioUrlRef.current = server.url;

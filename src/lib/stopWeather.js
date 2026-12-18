@@ -3,7 +3,7 @@
 export const areas = {
   'Kuala Lumpur':['Kuala Lumpur','W.P. Kuala Lumpur','WP Kuala Lumpur'],
   Putrajaya:['Putrajaya','W.P. Putrajaya','WP Putrajaya'],
-  Melaka:['Bandar Melaka','Melaka Tengah','Melaka'], Ipoh:['Ipoh','Kinta'],
+  Melaka:['Bandaraya Melaka','Bandar Melaka','Melaka Tengah','Melaka'], Ipoh:['Ipoh','Kinta'],
   Penang:['Pulau Pinang'], 'Kuala Selangor':['Kuala Selangor'],
   'Genting Highlands':['Genting Highlands','Genting Highland'],
   'Cameron Highlands':['Cameron Highlands','Cameron Highland'], Kampar:['Kampar']

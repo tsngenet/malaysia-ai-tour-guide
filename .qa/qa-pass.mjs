@@ -80,11 +80,12 @@ const fsDoc = async (p) => (await fetch(`http://127.0.0.1:8080/v1/projects/${PRO
 const fsUnauth = async (p) => fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/${p}`);
 
 const speechSpy = () => {
-  window.__spoken = []; window.__cancels = 0;
+  window.__spoken = []; window.__cancels = 0; window.__pauses = 0;
   const s = window.speechSynthesis;
   if (s) {
     s.speak = (u) => { window.__spoken.push({ text: u.text, lang: u.lang }); };
     s.cancel = () => { window.__cancels += 1; };
+    s.pause = () => { window.__pauses += 1; };
   }
 };
 
@@ -217,19 +218,22 @@ try {
     const withCoords = stopsRaw.filter((s) => s?.mapValue?.fields?.coordinates?.mapValue).length;
     note('published stops with coordinates', `${withCoords}/${stopsRaw.length}`);
     const maps = await pax.locator('.leaflet-container').count();
-    // Stops are L.circleMarker layers: they render as SVG paths in the overlay
-    // pane, not as .leaflet-marker-icon elements, so count the interactive paths
-    // (stop circles) plus the route polyline.
-    const pins = await pax.locator('.leaflet-overlay-pane path.leaflet-interactive').count();
+    // The interactive map renders numbered stop pins as Leaflet divIcon markers
+    // (.maig-pin, grouped into .maig-cluster when overlapping) and the route as
+    // an SVG path, so count both marker elements and interactive paths.
+    const paths = await pax.locator('.leaflet-overlay-pane path.leaflet-interactive').count();
+    const pinMarkers = await pax.locator('.maig-pin, .maig-cluster').count();
     const banner = await pax.locator('.map-offline-banner').count();
     const activeAttr = await pax.locator('.stops-details ol li.stop-active-item').count();
     note('departure map containers', String(maps));
-    note('map interactive paths (stops + route)', String(pins));
+    note('map interactive paths (route)', String(paths));
+    note('map pin markers (stops + clusters)', String(pinMarkers));
     note('map offline banner', String(banner));
     await shot(pax, '05-passenger-map');
     assert.ok(activeAttr === 1, 'active stop not highlighted');
     assert.ok(maps >= 1 && withCoords > 0, `map area not usable: containers=${maps}, stops with coordinates=${withCoords}/${stopsRaw.length}`);
-    assert.ok(pins >= Math.min(withCoords, 2), `expected a path per stop plus the route, saw ${pins}`);
+    assert.ok(paths >= 1, `expected the route line, saw ${paths} paths`);
+    assert.ok(pinMarkers + paths >= Math.min(withCoords, 2), `expected a pin per stop or cluster plus the route, saw ${pinMarkers} pins and ${paths} paths`);
     assert.ok(banner === 0 || banner === 1, 'map offline banner in an unexpected state');
   });
 
@@ -287,14 +291,16 @@ try {
     await p.waitForSelector('.leaflet-container', { timeout: 20000 });
     await p.waitForTimeout(2500);
     const maps = await p.locator('.leaflet-container').count();
-    const circles = await p.locator('.leaflet-overlay-pane path.leaflet-interactive').count();
+    const paths = await p.locator('.leaflet-overlay-pane path.leaflet-interactive').count();
+    const pins = await p.locator('.maig-pin, .maig-cluster').count();
     const active = await p.locator('.stops-details ol li.stop-active-item').count();
     note('companion map containers', String(maps));
-    note('companion leaflet paths (stops + route)', String(circles));
+    note('companion leaflet paths (route)', String(paths));
+    note('companion pin markers (stops + clusters)', String(pins));
     note('companion active stop items', String(active));
     await shot(p, '07b-companion-map');
     assert.ok(maps === 1, `companion map count ${maps}`);
-    assert.ok(circles >= 3, `expected stop circles plus a route line, saw ${circles}`);
+    assert.ok(pins + paths >= 3, `expected stop pins or clusters plus a route line, saw ${pins} pins and ${paths} paths`);
     assert.ok(active === 1, `active stop highlight count ${active}`);
     await mapCtx.close();
   });
@@ -325,14 +331,23 @@ try {
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(`${BASE}/passenger.html#join/${inviteId}`);
     await p.waitForSelector('.leaflet-container', { timeout: 20000 });
-    await p.waitForTimeout(4000);
-    const circles = await p.locator('.leaflet-overlay-pane path.leaflet-interactive').count();
+    // GPS is opt-in: the passenger taps "Show my location & distance" before
+    // their dot appears on the map.
+    const gpsBtn = p.getByRole('button', { name: /show my location|location & distance/i }).first();
+    await gpsBtn.click({ timeout: 10000 });
+    await p.waitForSelector('[data-testid="passenger-gps-marker"]', { timeout: 15000 });
+    const paths = await p.locator('.leaflet-overlay-pane path.leaflet-interactive').count();
+    const pins = await p.locator('.maig-pin, .maig-cluster').count();
+    const gpsDot = await p.locator('[data-testid="passenger-gps-marker"]').count();
     const body = await p.locator('body').innerText();
-    note('gps-granted companion path count', String(circles));
+    note('gps-granted companion path count', String(paths));
+    note('gps-granted companion pin count', String(pins));
+    note('gps-granted companion GPS dot', String(gpsDot));
     note('gps-granted companion body', body.replace(/\n+/g, ' / ').slice(0, 240));
     await shot(p, '09-companion-gps-granted');
     assert.equal(errs.length, 0, `page errors with GPS granted: ${errs[0]}`);
-    assert.ok(circles >= 3, `no stop circles with GPS granted: ${circles}`);
+    assert.ok(pins + paths >= 3, `no stop pins plus route with GPS granted: ${pins} pins, ${paths} paths`);
+    assert.ok(gpsDot === 1, `passenger GPS dot not on the map: ${gpsDot}`);
     await gpsCtx.close();
   });
 
@@ -367,11 +382,13 @@ try {
     assert.match(spoken[0].lang, /^en/, 'wrong TTS language');
   });
 
-  await t('D2 mute (Stop audio) cancels playback', async () => {
-    const stop = pax.getByRole('button', { name: /stop audio/i }).first();
+  await t('D2 mute (Pause audio) pauses playback', async () => {
+    // The companion's per-stop control is Pause/Resume (utterance.pause()), so
+    // count pauses instead of cancels; the Ask-guide modal still uses Stop audio.
+    const stop = pax.getByRole('button', { name: /pause narration|stop audio/i }).first();
     await stop.click({ timeout: 10000 });
-    const c = await pax.evaluate(() => window.__cancels || 0);
-    assert.ok(c >= 1, 'cancel() never called');
+    const c = await pax.evaluate(() => (window.__pauses || 0) + (window.__cancels || 0));
+    assert.ok(c >= 1, 'pause() or cancel() never called');
   });
 
   await t('D3 language switch re-speaks in the new language', async () => {

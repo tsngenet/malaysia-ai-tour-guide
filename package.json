@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
+    "build": "node .qa/day-plan/build.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "start": "node server.mjs",
     "test": "node test_route_builder.mjs && node test_integration.mjs && node --test test_ai_provider.mjs",

@@ -64,6 +64,7 @@ export function stopSpeaking() {
  * caller can fall back to the browser voice with a visible label.
  */
 export async function fetchServerSpeech(text, language = 'en', signal, { voiceId = '', engine = '' } = {}) {
+  if (import.meta.env?.VITE_PAID_VOICE_ENABLED !== 'true') return null;
   if (typeof fetch !== 'function' || !text) return null;
   const controller = signal ? null : new AbortController();
   const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;

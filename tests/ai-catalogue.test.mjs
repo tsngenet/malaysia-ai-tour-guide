@@ -116,3 +116,18 @@ test('AI status endpoint reports catalogue and model without leaking keys', asyn
   assert.equal(body.secretNames.hcnsec, true);
   assert.ok(!JSON.stringify(body).includes('hcns-secret-key'));
 });
+
+test('two passenger sessions with same question cannot reuse personalized AI responses', async () => {
+  resetModelCatalogueCacheForTests();
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/v1/models')) return jsonResponse({data:[{id:'gpt-4o-mini'}]});
+    calls++;
+    return jsonResponse({choices:[{message:{content:'Reply '+calls}}]});
+  };
+  const args={question:'What next?',place:'Batu Caves',history:[{role:'user',content:'First'}]};
+  const a=await generateAiGuideResponse({...args,sessionId:'a'},HCNSEC_ENV,{fetchImpl});
+  const b=await generateAiGuideResponse({...args,sessionId:'b'},HCNSEC_ENV,{fetchImpl});
+  assert.equal(a.cached,false); assert.equal(b.cached,false);
+  assert.notEqual(a.answer,b.answer); assert.equal(calls,2);
+});

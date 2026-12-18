@@ -15,6 +15,10 @@ function json(data, status = 200) {
  * the client falls back to browser speech.
  */
 export async function onRequestPost({ request, env = {}, fetch: fetchOverride }) {
+  // Fail closed before parsing, cache lookup or contacting any voice vendor.
+  if (env.PAID_VOICE_ENABLED !== 'true') {
+    return json({ error: 'Paid voice disabled', provider: 'browser', reason: 'paid_voice_disabled' }, 503);
+  }
   const fetchImpl = fetchOverride || fetch;
   const clientIp = request.headers?.get?.('CF-Connecting-IP') || 'unknown';
   if (!checkRateLimit(clientIp, env)) {

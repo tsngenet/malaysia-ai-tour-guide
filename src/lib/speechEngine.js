@@ -14,7 +14,7 @@ class SpeechEngine {
     this.audio = null;
     this.serverUrl = null;
     this.mode = 'browser';
-    this.preferServer = true;
+    this.preferServer = import.meta.env?.VITE_PAID_VOICE_ENABLED === 'true';
     this.runId = 0;
     this.isPlaying = false;
     this.isPaused = false;

@@ -21,6 +21,7 @@ import { onRequestPost as speakPost } from '../functions/api/speak.js';
 import { onRequestGet as voiceStatusGet } from '../functions/api/voice-status.js';
 
 const ENV = {
+  PAID_VOICE_ENABLED: 'true',
   ELEVENLABSOFFICIAL_BASE_URL: 'https://voice.example.test',
   ELEVENLABSOFFICIAL_API_KEY: 'secret-key-do-not-leak',
   ELEVENLABSOFFICIAL_VOICE_ID: 'voice-en-1'
@@ -203,4 +204,17 @@ test('speak endpoint returns audio with cache headers and 503 when unconfigured'
   const unconfigured = await speakPost({ request: request(), env: {}, fetch: fetchImpl });
   assert.equal(unconfigured.status, 503);
   assert.equal((await unconfigured.json()).provider, 'browser');
+});
+
+test('paid voice fails closed before contacting provider even with credentials', async () => {
+  for (const flag of [undefined, 'false', '1', 'TRUE']) {
+    const provider = fakeFetch(() => { throw new Error('Unexpected upstream voice call'); });
+    const res = await speakPost({
+      request: new Request('https://maig.test/api/speak', { method: 'POST', body: JSON.stringify({ text: 'Test only' }) }),
+      env: { ...ENV, PAID_VOICE_ENABLED: flag }, fetch: provider
+    });
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).reason, 'paid_voice_disabled');
+    assert.equal(provider.calls.length, 0);
+  }
 });

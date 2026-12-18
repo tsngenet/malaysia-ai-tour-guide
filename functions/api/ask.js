@@ -1,28 +1,15 @@
 import { checkRateLimit, generateAiGuideResponse, sanitizeHistory } from '../../ai-guide.mjs';
 
-// Workers isolates are ephemeral: the in-memory cache in ai-guide.mjs only helps
-// requests landing on the same isolate. Mirror successful answers in the
-// Cloudflare edge cache so repeated questions do not re-pay the provider timeout.
-const EDGE_CACHE_TTL = 30 * 60;
-
-function edgeCacheKey(body) {
-  const history = sanitizeHistory(body.history);
-  const hash = JSON.stringify({
-    q: (body.question || '').toLowerCase(),
-    place: body.place || '',
-    lang: body.language || 'en',
-    kc: String(body.knowledgeContext || '').slice(0, 120),
-    h: history.map((entry) => `${entry.role[0]}${entry.content.length}`).join(',')
-  });
-  return new Request(`https://maig-edge-cache.internal/api/ask?${encodeURIComponent(hash)}`, {
-    method: 'GET'
-  });
-}
+// Avoid shared edge-cache answers: a question can contain passenger-specific
+// context and the legacy key truncated grounding data.
+const noStoreJson = (data, status = 200) => Response.json(data, {
+  status, headers: { 'Cache-Control': 'no-store' }
+});
 
 export async function onRequestPost({ request, env }) {
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
   if (!checkRateLimit(clientIp, env)) {
-    return Response.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429 });
+    return noStoreJson({ error: 'Too many requests. Please wait a moment.' }, 429);
   }
 
   const reader = request.body?.getReader();
@@ -37,37 +24,23 @@ export async function onRequestPost({ request, env }) {
       length += value.byteLength;
       if (length > 20000) {
         await reader.cancel();
-        return Response.json({ error: 'Request too large' }, { status: 413 });
+        return noStoreJson({ error: 'Request too large' }, 413);
       }
       raw += decoder.decode(value, { stream: true });
     }
     body = JSON.parse(raw + decoder.decode());
   } catch {
-    return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+    return noStoreJson({ error: 'Invalid JSON' }, 400);
   }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return noStoreJson({ error: 'Invalid request body' }, 400);
   const question = typeof body?.question === 'string' ? body.question.trim() : '';
   if (!question) {
-    return Response.json({ error: 'Question is required' }, { status: 400 });
+    return noStoreJson({ error: 'Question is required' }, 400);
   }
 
+  if (question.length > 2000) return noStoreJson({ error: 'Question too long' }, 413);
   const history = sanitizeHistory(body?.history);
-  // Never place multi-turn conversations in the shared edge cache.
-  const hasEdgeCache = history.length === 0 && typeof caches !== 'undefined' && typeof caches.default !== 'undefined';
-  if (hasEdgeCache) {
-    try {
-      const hit = await caches.default.match(edgeCacheKey(body));
-      if (hit) {
-        const cachedAnswer = await hit.json();
-        return Response.json({ ...cachedAnswer, cached: true, edgeCached: true }, {
-          headers: { 'Cache-Control': 'no-store' }
-        });
-      }
-    } catch {
-      // Edge cache is an optimization; never fail the request on it.
-    }
-  }
-
   const itinerary = Array.isArray(body.itinerary)
     ? body.itinerary.slice(0, 30).map((s) => ({
         order: Number.isFinite(s?.order) ? s.order : null,
@@ -108,22 +81,9 @@ export async function onRequestPost({ request, env }) {
       ms: answer.elapsedMs
     }));
 
-    if (answer.provider !== 'local-fallback' && history.length === 0 && hasEdgeCache) {
-      try {
-        await caches.default.put(edgeCacheKey(body), new Response(JSON.stringify(answer), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': `private, max-age=${EDGE_CACHE_TTL}`
-          }
-        }));
-      } catch {
-        // Ignore edge-cache write failures.
-      }
-    }
-
     return Response.json(answer, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('MAIG AI request failed', error.name);
-    return Response.json({ error: 'Failed to process AI question.' }, { status: 500 });
+    return noStoreJson({ error: 'Failed to process AI question.' }, 500);
   }
 }

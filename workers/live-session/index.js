@@ -67,7 +67,8 @@ export class LiveSession {
           driverId: body.driverId,
           driverToken: body.driverToken,
           inviteToken: body.inviteToken,
-          currentIndex: body.currentIndex
+          currentIndex: body.currentIndex,
+          visitMinutes: body.visitMinutes
         });
         await this.persist();
         return json({ ok: true, state });

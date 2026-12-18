@@ -1,0 +1,16 @@
+.day-weather,.day-editor{font:400 14px/1.5 system-ui,sans-serif;color:#292622;overflow-wrap:anywhere;text-align:left}
+.day-weather{background:#fff8e7;border:1px solid #eddfba;border-radius:14px;padding:14px;margin:12px 0}
+.day-weather strong,.day-weather b{display:block}
+.day-weather a{color:#784410;text-decoration:underline}
+.day-periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;font-size:13px}
+.day-editor ol{list-style:none;padding:0;margin:0}
+.day-editor li{border-top:1px solid #e5e2dc;padding:10px 0}
+.day-editor li>span{display:block;color:#64615b}
+.day-tools,.day-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.day-tools output{min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
+.day-editor button,.day-step{border:1px solid #dad5cc;min-width:44px;min-height:44px;padding:4px 8px;background:#fff;color:#5c1823;font:600 15px system-ui;border-radius:10px;cursor:pointer}
+.day-actions button:first-child{background:#b01029;color:white;padding:8px 14px}
+.day-editor button:disabled,.day-step:disabled{cursor:default;opacity:.5}
+.day-editor button:focus-visible,.day-step:focus-visible{outline:3px solid #14629b}
+@media(max-width:360px){.day-periods{grid-template-columns:1fr}.day-periods b{display:inline-block;min-width:76px}}
+.stop-controls-row .control-inline{flex-wrap:wrap}

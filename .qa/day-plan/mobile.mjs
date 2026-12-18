@@ -8,8 +8,14 @@ import {malaysiaDay} from '../../src/lib/stopWeather.js';
 const binary=createRequire(import.meta.url)('./browser/node_modules/@sparticuz/chromium');
 const url = 'https://maig.example/api/weather?area=Ipoh';
 const result = await onRequestGet({request:new Request(url)}, Date.now(), async (endpoint, options)=>{
-  const response=await fetch(endpoint,options);
+  const response=await fetch(endpoint,{...options,signal:AbortSignal.timeout(14000)}).catch(err=>{
+    console.log('MET source error',err.name, err.cause?.code || err.cause?.name || 'unknown');throw err;
+  });
   console.log('MET source status',response.status);
+  if (response.ok) {
+    const rows = await response.clone().json();
+    console.log('MET rows', rows.length, rows[0]?.date, rows.filter(r=>/Ipoh|Kinta|Kuala Lumpur|Putrajaya|Melaka/i.test(r.location?.location_name)).map(r=>r.location.location_name).join(', '));
+  }
   return response;
 });
 console.log('Ipoh forecast check',result.status);

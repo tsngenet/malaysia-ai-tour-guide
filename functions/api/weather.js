@@ -13,7 +13,7 @@ export async function onRequestGet({request, waitUntil}, now = Date.now(), get =
     const hit = await cache?.match(key);
     if (hit) rows = await hit.json();
     else {
-      const response = await get('https://api.data.gov.my/weather/forecast?filter='+day+'@date&limit=1000',
+      const response = await get('https://api.data.gov.my/weather/forecast/?filter='+day+'@date&limit=1000',
         { signal: AbortSignal.timeout(6500), redirect:'error' });
       if (!response.ok) return fail(503);
       rows = await response.json();

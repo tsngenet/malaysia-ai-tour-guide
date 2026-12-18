@@ -74,7 +74,7 @@ test('Malaysia date, regional matches, rain and no-rain do not conflict',()=>{
 test('forecast only requests the day, no location history, invite or passenger GPS',async()=>{
   const request=new Request('https://example.test/api/weather?area=Ipoh&invite=secret&lat=4.6001');
   const res=await onRequestGet({request},time,async url=>{
-    assert.equal(url,'https://api.data.gov.my/weather/forecast?filter=2026-12-19@date&limit=1000');
+    assert.equal(url,'https://api.data.gov.my/weather/forecast/?filter=2026-12-19@date&limit=1000');
     return Response.json([row]);
   });
   assert.equal(res.status,200);

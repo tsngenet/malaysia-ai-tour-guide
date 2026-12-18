@@ -7,26 +7,13 @@ import {malaysiaDay} from '../../src/lib/stopWeather.js';
 
 const binary=createRequire(import.meta.url)('./browser/node_modules/@sparticuz/chromium');
 const url = 'https://maig.example/api/weather?area=Ipoh';
-const result = await onRequestGet({request:new Request(url)}, Date.now(), async (endpoint, options)=>{
-  let response=await fetch(endpoint,{...options,redirect:'manual',signal:AbortSignal.timeout(11000)}).catch(err=>{
-    console.log('MET source error',err.name, err.cause?.code || err.cause?.message?.slice(0,130) || 'unknown');throw err;
-  });
-  console.log('MET source status',response.status);
-  if(response.status>=300 && response.status<400){
-    const next=new URL(response.headers.get('location'),endpoint);
-    console.log('MET redirect',next.origin,next.pathname);
-    if(next.origin==='https://api.data.gov.my' && /^\/weather\/forecast\/?$/.test(next.pathname)) {
-      response=await fetch(next,{...options,signal:AbortSignal.timeout(7000)});
-      console.log('MET redirected status',response.status);
-    }
-  }
-  if (response.ok) {
-    const rows = await response.clone().json();
-    console.log('MET rows', rows.length, rows[0]?.date, rows.filter(r=>/Ipoh|Kinta|Kuala Lumpur|Putrajaya|Melaka/i.test(r.location?.location_name)).map(r=>r.location.location_name).join(', '));
-  }
-  return response;
-});
+const result = await onRequestGet({request:new Request(url)});
 console.log('Ipoh forecast check',result.status);
+assert.equal(result.status,200);
+const weather=await result.json();
+assert.equal(weather.day,malaysiaDay(Date.now()));
+assert.equal(weather.name,'Ipoh');
+assert.equal(weather.periods.length,3);
 const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args});
 const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:4132,strictPort:true}});
 try {
@@ -39,10 +26,12 @@ try {
     if(dest.origin!=='http://127.0.0.1:4132') return request.abort();
     if(dest.pathname==='/api/weather'){
       assert.equal(dest.search,'?area=Ipoh');
+      assert.equal(request.request().headers().cookie,'preview=sample');
       return request.fulfill({json:{day:malaysiaDay(Date.now()),area:'Ipoh',name:'Ipoh',range:[23,32],periods:['Tiada hujan','Ribut petir','Hujan']}});
     }
     return request.continue();
   });
+  await page.context().addCookies([{name:'preview',value:'sample',url:'http://127.0.0.1:4132/'}]);
   await page.goto('http://127.0.0.1:4132/');
   const click=name=>page.getByRole('button',{name}).tap();
   const expectTitle=async name=>assert.match(await page.locator('h2').innerText(),name);

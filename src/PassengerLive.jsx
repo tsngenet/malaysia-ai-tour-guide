@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {StopWeather} from './components/StopWeather.jsx';
+import {orderedStops} from './lib/dayPlan.js';
 import { PassengerRouteMap } from './PassengerRouteMap.jsx';
 import {
   evaluateJourneyProgress,
@@ -209,7 +211,11 @@ function engineStopId(stop, i) {
   return String(stop?.id ?? stop?.stopId ?? `stop-${i + 1}`);
 }
 
-export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }) {
+export function PassengerLive({ route: original, index: initialIndex, lang, sid, uid, inviteToken = '' }) {
+  const [revision,setRevision] = useState(null);
+  const plan = revision?.sid === sid && revision?.plan?.order.length===original.stops.length ? revision.plan : null;
+  const route = useMemo(()=>plan ? {...original,stops:orderedStops(original.stops,plan)} : original,[original,plan]);
+  const index = plan?.index ?? initialIndex;
   const copy = LIVE_COPY[lang] || LIVE_COPY.en;
   const [position, setPosition] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('idle');
@@ -224,6 +230,8 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
   const [answerSpeaking, setAnswerSpeaking] = useState(false);
   const [voiceMode, setVoiceMode] = useState(null);
   const askHistoryRef = useRef([]);
+  const planEpoch = useRef(0);
+  const routeKey = plan ? [sid,plan.index,...plan.order].join('|') : null;
   const askSessionIdRef = useRef(`passenger-${String(sid || 'local')}-${Date.now().toString(36)}`);
   const [vehicle, setVehicle] = useState(null);
   const [vehicleError, setVehicleError] = useState(null);
@@ -316,6 +324,7 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
     setVehicleError(null);
     return subscribeDriverVehicle(sid, {
       token: inviteToken,
+      onPlan: next => setRevision(last=>last?.sid===sid && last.plan.revision>=next.revision ? last : {sid,plan:next}),
       onVehicle: (data) => {
         setVehicle(data);
         setVehicleError(null);
@@ -326,7 +335,23 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
         setVehicleError('unavailable');
       }
     });
-  }, [sid]);
+  }, [sid,inviteToken]);
+
+  useEffect(()=>{
+    if (!plan) return;
+    planEpoch.current++;
+    setAsking(false);
+    usedMicRef.current=false;
+    askHistoryRef.current=[];
+    stopAnswerAudio();
+    setLocalIndex(plan.index);
+    setAskTargetIndex(null);
+    setArrivalBanner('');
+    setQuestion('');
+    setAnswer('');
+    setAnswerSource(null);
+    stopStoryAudio();
+  },[routeKey]);
 
   useEffect(() => {
     setLocalIndex((prev) => (index > prev ? index : prev));
@@ -433,7 +458,12 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
     stopStoryAudio();
     stopAnswerAudio();
     setAnswerSpeaking(true);
+    const epoch = planEpoch.current;
     const server = await fetchServerSpeech(text, lang);
+    if (epoch!==planEpoch.current) {
+      if (server?.url) URL.revokeObjectURL(server.url);
+      return;
+    }
     if (server) {
       setVoiceMode('elevenlabs');
       audioUrlRef.current = server.url;
@@ -625,6 +655,7 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
   async function askQuestion(rawQuestion) {
     const q = (rawQuestion ?? question).trim();
     if (!q) return;
+    const epoch=planEpoch.current;
     setAsking(true);
     setAnswer('');
     setAnswerSource(null);
@@ -664,6 +695,7 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
       const contentType = resp.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) throw new Error('Ask endpoint unavailable');
       const data = await resp.json();
+      if (epoch!==planEpoch.current) return;
       const localFallback = data.provider === 'local-fallback' || data.fallback === true || !data.answer;
       const finalAnswer = data.answer || localOfflineAnswer(q, askTitle, askStory, lang);
       setAnswer(finalAnswer);
@@ -674,12 +706,13 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
         speakAnswerText(finalAnswer);
       }
     } catch {
+      if (epoch!==planEpoch.current) return;
       const fallbackText = localOfflineAnswer(q, askTitle, askStory, lang);
       setAnswer(fallbackText);
       setAnswerSource('local');
       askHistoryRef.current = [...askHistoryRef.current, { role: 'user', content: q }, { role: 'assistant', content: fallbackText }].slice(-12);
     } finally {
-      setAsking(false);
+      if (epoch===planEpoch.current) setAsking(false);
     }
   }
 
@@ -783,6 +816,8 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
 
       <section ref={stopRef} id="journey-stop-panel" className="stop-panel">
         <h1>{stopTitle}</h1>
+        {plan?.revision>0 && <small role="status">{lang==='ms'?'Jadual dikemas kini oleh pemandu':'Itinerary updated by your driver'}</small>}
+        <StopWeather point={point} destination={stop.destination} lang={lang} minutes={stop.durationMinutes}/>
         {stopStory && <p className="stop-story">{stopStory}</p>}
 
         <div className="action-row">
@@ -918,7 +953,7 @@ export function PassengerLive({ route, index, lang, sid, uid, inviteToken = '' }
             {localizedStops.map((s, i) => (
               <li key={s.id} className={i === effectiveIndex ? 'stop-active-item' : ''}>
                 <button type="button" className="stop-list-btn" onClick={() => manualGo(i)}>
-                  {i + 1}. {s.title}
+                  {i + 1}. {s.title}{s.durationMinutes ? ' · '+s.durationMinutes+' min' : ''}
                 </button>
               </li>
             ))}

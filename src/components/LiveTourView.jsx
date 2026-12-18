@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { StopWeather } from './StopWeather.jsx';
 import { resolveStopDetails } from '../lib/journeyEngine.js';
 import { getTranslation } from '../lib/i18n.js';
 import { speechEngine } from '../lib/speechEngine.js';
@@ -159,6 +160,8 @@ export function LiveTourView({
               onViewPlace={onViewPlace}
             />
 
+            <StopWeather point={currentStop?.coordinates} lang={language} minutes={stops[currentStopIndex]?.durationMinutes}
+              destination={getAttractionById(stops[currentStopIndex]?.attractionId)?.destination} />
             {/* Next Stop Card */}
             {nextStop && (
               <div className="live-next-stop-container">

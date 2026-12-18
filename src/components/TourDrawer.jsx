@@ -101,7 +101,7 @@ export function TourDrawer({
 
                 <div className="stop-card-details">
                   <div className="stop-header-line">
-                    <span className="stop-title-text">{stop.name}</span>
+                    <span className="stop-title-text">{stop.name}{tour.stops?.[idx]?.durationMinutes ? ' · '+tour.stops[idx].durationMinutes+' min' : ''}</span>
                     {distanceDisplay && (
                       <span className="stop-distance-chip">
                         <IconMapPin size={12} />

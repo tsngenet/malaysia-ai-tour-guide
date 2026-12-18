@@ -52,13 +52,13 @@ export function getDriverToken(sessionId) {
   }
 }
 
-export async function ensureLiveWorkerSession({ wsBaseUrl, sessionId, driverUid, inviteToken, fetchImpl = fetch }) {
+export async function ensureLiveWorkerSession({ wsBaseUrl, sessionId, driverUid, inviteToken, visitMinutes, currentIndex, fetchImpl = fetch }) {
   const base = String(wsBaseUrl || '').replace(/\/+$/, '');
   const driverToken = getDriverToken(sessionId);
   const resp = await fetchImpl(`${base}/session/${encodeURIComponent(sessionId)}/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId, driverId: driverUid, driverToken, inviteToken })
+    body: JSON.stringify({ sessionId, driverId: driverUid, driverToken, inviteToken, visitMinutes, currentIndex })
   });
   if (!resp.ok) throw new Error(`Live session worker rejected session (${resp.status})`);
   return { driverToken, inviteToken };
@@ -89,9 +89,9 @@ function toWsVehicleMessage(coords) {
  * Publishes the driver's position to the active session.
  * Returns a stop() function that clears the geolocation watch and closes any socket.
  */
-export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken = '', wsBaseUrl = getLiveWsBaseUrl(), onError } = {}) {
+export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken = '', wsBaseUrl = getLiveWsBaseUrl(), visitMinutes, currentIndex, onPlan, onChannel, onError } = {}) {
   if (!sessionId || !driverUid) return () => {};
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return () => {};
+  if (typeof navigator === 'undefined') return () => {};
 
   const ref = doc(db, 'departures', sessionId, 'live', VEHICLE_DOC_ID);
   let lastSentAt = 0;
@@ -100,7 +100,7 @@ export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken
   let pendingTimer = null;
   let watchId = null;
   let channel = null;
-  let useWs = false;
+  const useWs = Boolean(wsBaseUrl);
 
   function publishFirestore(payload) {
     setDoc(ref, payload, { merge: true }).catch((err) => {
@@ -126,8 +126,8 @@ export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken
     }
     lastSentAt = now;
     lastSent = coord;
-    if (useWs && channel) {
-      channel.send('vehicle', toWsVehicleMessage(coords));
+    if (useWs) {
+      channel?.send('vehicle', toWsVehicleMessage(coords));
       return;
     }
     publishFirestore({
@@ -142,24 +142,33 @@ export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken
   }
 
   if (wsBaseUrl && inviteToken && typeof fetch === 'function' && typeof WebSocket !== 'undefined') {
-    ensureLiveWorkerSession({ wsBaseUrl, sessionId, driverUid, inviteToken })
+    ensureLiveWorkerSession({ wsBaseUrl, sessionId, driverUid, inviteToken, visitMinutes, currentIndex })
       .then(({ driverToken }) => {
         if (stopped) return;
-        useWs = true;
         channel = createLiveSocket({
           baseUrl: wsBaseUrl,
           sessionId,
           role: 'driver',
           token: driverToken,
-          onStatus: (status) => {
-            if (status.status === 'error') onError?.(new Error('live socket error'));
+          onState: state => {
+            if (!stopped && state.status === 'active' && state.plan) {
+              onChannel?.(channel);
+              onPlan?.(state.plan);
+            }
+          },
+          onMessage: message => {
+            if (message.type === 'error' && message.replyTo?.startsWith('plan-')) {
+              onError?.(new Error('Plan change rejected. Check the current stops before editing again.'));
+              channel?.send('snapshot');
+            }
+          },
+          onStatus: ({status}) => {
+            if (!stopped && ['error','reconnecting','closed'].includes(status)) onChannel?.(null);
           }
         });
       })
       .catch((err) => {
-        // Worker unavailable: keep Firestore as the reliable fallback transport.
-        useWs = false;
-        onError?.(err);
+        if (!stopped) onError?.(err);
       });
   }
 
@@ -180,9 +189,9 @@ export function startDriverLocationPublisher({ sessionId, driverUid, inviteToken
   }
 
   try {
-    watchId = navigator.geolocation.watchPosition(
+    if (navigator.geolocation) watchId = navigator.geolocation.watchPosition(
       (position) => send(position.coords),
-      (err) => onError?.(err),
+      (err) => { if (!stopped) onError?.(err); },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
     );
   } catch (err) {
@@ -210,7 +219,7 @@ function wsVehicleToDoc(msg) {
  * Uses the Durable Object WebSocket when wsBaseUrl + invite token are given,
  * otherwise the Firestore document subscription.
  */
-export function subscribeDriverVehicle(sessionId, { token = '', wsBaseUrl = getLiveWsBaseUrl(), onVehicle, onError, onMeta } = {}) {
+export function subscribeDriverVehicle(sessionId, { token = '', wsBaseUrl = getLiveWsBaseUrl(), onVehicle, onError, onMeta, onPlan } = {}) {
   if (!sessionId) return () => {};
   if (wsBaseUrl && token && typeof WebSocket !== 'undefined') {
     const channel = createLiveSocket({
@@ -226,6 +235,7 @@ export function subscribeDriverVehicle(sessionId, { token = '', wsBaseUrl = getL
           onVehicle?.(null);
           return;
         }
+        if (state.plan) onPlan?.(state.plan);
         if (state.vehicle) onVehicle?.(wsVehicleToDoc({ ...state.vehicle, ts: state.vehicle.at }));
       },
       onEnded: () => {
@@ -243,6 +253,10 @@ export function subscribeDriverVehicle(sessionId, { token = '', wsBaseUrl = getL
       }
     });
     return () => channel.close();
+  }
+  if (wsBaseUrl) {
+    onError?.(new Error('Live channel unavailable'));
+    return () => {};
   }
   return subscribeFirestoreVehicle(sessionId, onVehicle, onError, onMeta);
 }

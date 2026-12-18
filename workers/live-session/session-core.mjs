@@ -14,6 +14,7 @@
  * - ending a trip clears the shared location immediately and closes sockets.
  */
 
+import { initialPlan, revisePlan } from '../../src/lib/dayPlan.js';
 export const PROTOCOL_VERSION = 1;
 
 export const DEFAULT_LIMITS = Object.freeze({
@@ -67,6 +68,7 @@ function publicState(core) {
     seq: core.seq,
     vehicle: core.status === 'active' ? core.vehicle : null,
     currentIndex: core.currentIndex,
+    plan: core.status === 'active' ? core.plan : null,
     createdAt: core.createdAt,
     endedAt: core.endedAt,
     heartbeatMs: core.limits.heartbeatMs
@@ -90,13 +92,14 @@ export class LiveSessionCore {
     this.seq = 0;
     this.vehicle = null;
     this.currentIndex = 0;
+    this.plan = null;
     this.createdAt = 0;
     this.endedAt = null;
     this.lastDriverAt = -Infinity;
     this.eventCounter = 0;
   }
 
-  create({ sessionId, driverId, driverToken, inviteToken, currentIndex = 0 }) {
+  create({ sessionId, driverId, driverToken, inviteToken, currentIndex = 0, visitMinutes }) {
     if (!sessionId || !driverId || !driverToken || !inviteToken) {
       throw new LiveSessionError('missing-session-fields', 400);
     }
@@ -108,6 +111,10 @@ export class LiveSessionCore {
         return this.getState();
       }
       throw new LiveSessionError('session-exists', 409);
+    }
+    if (visitMinutes !== undefined) {
+      try { this.plan = initialPlan(visitMinutes, currentIndex); }
+      catch { throw new LiveSessionError('invalid-plan',422); }
     }
     this.sessionId = String(sessionId);
     this.driverId = String(driverId);
@@ -130,6 +137,7 @@ export class LiveSessionCore {
       seq: this.seq,
       vehicle: this.vehicle,
       currentIndex: this.currentIndex,
+      plan: this.plan,
       createdAt: this.createdAt,
       endedAt: this.endedAt,
       events: this.events.slice(-this.limits.eventLogSize)
@@ -146,6 +154,7 @@ export class LiveSessionCore {
     this.seq = data.seq || 0;
     this.vehicle = data.vehicle || null;
     this.currentIndex = data.currentIndex || 0;
+    this.plan = data.plan ?? null;
     this.createdAt = data.createdAt || 0;
     this.endedAt = data.endedAt || null;
     this.events = Array.isArray(data.events) ? data.events.slice(-this.limits.eventLogSize) : [];
@@ -289,9 +298,19 @@ export class LiveSessionCore {
           seq: this.seq,
           ackId: msgId
         });
+      } else if (msg.type === 'plan') {
+        this.requireDriver(conn);
+        this.requireActive();
+        try { this.plan = revisePlan(this.plan, msg.plan); }
+        catch (e) { throw new LiveSessionError(e.message, e.message==='stale-plan'?409:422); }
+        this.currentIndex = this.plan.index;
+        this.broadcast('state', {state:this.getState(),id:msgId});
+        result = this.sendTo(conn,{v:PROTOCOL_VERSION,type:'ack',id:this.nextEventId('ack'),
+          ts:this.now(),seq:this.seq,ackId:msgId});
       } else if (msg.type === 'stop') {
         this.requireDriver(conn);
         this.requireActive();
+        if (this.plan) throw new LiveSessionError('use-plan-revision',409);
         if (!Number.isInteger(msg.index) || msg.index < 0 || msg.index > 200) {
           throw new LiveSessionError('invalid-index', 422);
         }

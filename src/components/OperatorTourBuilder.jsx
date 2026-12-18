@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {moveVisit,visitMinutes} from '../lib/dayPlan.js';
 import QRCode from 'qrcode';
 import { ATTRACTIONS, getAllAttractions } from '../data/attractions.js';
 import { DESTINATIONS, ATTRACTION_CATEGORIES } from '../data/attractionSchema.js';
@@ -218,11 +219,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   function moveStop(index, direction) {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= stops.length) return;
-    const updated = [...stops];
-    const temp = updated[index];
-    updated[index] = updated[targetIndex];
-    updated[targetIndex] = temp;
-    setStops(updated);
+    setStops(moveVisit(stops,index,targetIndex));
   }
 
   function handleDragStart(index) {
@@ -235,9 +232,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
   function handleDrop(targetIndex) {
     if (draggedIndex === null || draggedIndex === targetIndex) return;
-    const updated = [...stops];
-    const [movedItem] = updated.splice(draggedIndex, 1);
-    updated.splice(targetIndex, 0, movedItem);
+    const updated = moveVisit(stops,draggedIndex,targetIndex);
     setDraggedIndex(null);
     setTouchHoverIndex(null);
     setStops(updated);
@@ -264,10 +259,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
   function handleTouchEnd() {
     if (draggedIndex !== null && touchHoverIndex !== null && draggedIndex !== touchHoverIndex) {
-      const updated = [...stops];
-      const [movedItem] = updated.splice(draggedIndex, 1);
-      updated.splice(touchHoverIndex, 0, movedItem);
-      setStops(updated);
+      setStops(moveVisit(stops,draggedIndex,touchHoverIndex));
     }
     setDraggedIndex(null);
     setTouchHoverIndex(null);
@@ -281,7 +273,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
     const updated = [...stops];
     updated[index] = {
       ...updated[index],
-      durationMinutes: Math.max(5, Number(newMins) || 5)
+      durationMinutes: visitMinutes(Number(newMins))
     };
     setStops(updated);
   }
@@ -967,10 +959,11 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
                         {/* Editable Controls */}
                         <div className="stop-controls-row">
                           <div className="control-inline">
-                            <label>Duration:</label>
+                            <label>Stay</label>
+                            <button className="day-step" type="button" aria-label={'Shorten stay at '+stopName} disabled={stop.durationMinutes<=5} onClick={()=>updateStopDuration(idx,stop.durationMinutes-5)}>−5</button>
                             <input
                               type="number"
-                              className="input-num-sm"
+                              className="input-num-sm" aria-label={'Stay minutes at '+stopName}
                               value={stop.durationMinutes || 45}
                               onChange={(e) => updateStopDuration(idx, e.target.value)}
                               min={5}
@@ -978,6 +971,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
                               step={5}
                             />
                             <span>min</span>
+                            <button type="button" className="day-step" aria-label={'Extend stay at '+stopName} disabled={stop.durationMinutes>=360} onClick={()=>updateStopDuration(idx,Number(stop.durationMinutes)+5)}>+5</button>
                           </div>
 
                           <div className="control-inline">
@@ -1212,7 +1206,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       )}
 
       {/* QR & Published Snapshot Modal */}
-      <DepartureControl tour={activeTour} uid={driverSession?.uid}/>
+      <DepartureControl tour={{...activeTour,stops,startTime,title:{...activeTour.title,en:titleEn}}} uid={driverSession?.uid}/>
       {showQrModal && (
         <div className="modal-backdrop" onClick={() => setShowQrModal(false)}>
           <div className="modal-card qr-card" onClick={(e) => e.stopPropagation()}>

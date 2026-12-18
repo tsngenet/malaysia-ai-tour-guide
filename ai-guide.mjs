@@ -77,18 +77,14 @@ function setCachedAi(key, value) {
 export async function generateAiGuideResponse({ question, place, placeId, tourId, currentStop = '', itinerary = [], location = null, journeyStopIndex = null, journeyStopCount = null, language = 'en', knowledgeContext = '', history = [], sessionId = '' }, env, { fetchImpl = fetch } = {}) {
   const startedAt = Date.now();
   const conversation = sanitizeHistory(history);
-  const groundingKey = [
-    placeId || '',
-    tourId || '',
-    currentStop || '',
-    location ? `${location.lat ?? ''},${location.lng ?? ''},${location.currentStatus || ''}` : '',
-    journeyStopIndex ?? '',
-    journeyStopCount ?? '',
-    Array.isArray(itinerary) ? itinerary.map((s) => `${s.order ?? ''}:${s.title || ''}${s.current ? '*' : ''}`).join('|') : '',
-    conversation.length ? `h${conversation.length}:${conversation.map((h) => `${h.role[0]}${h.content.length}`).join(',')}` : ''
-  ].join('~');
-  const cacheKey = `${language}::${String(place || '').toLowerCase()}::${question.toLowerCase()}::${String(knowledgeContext).slice(0, 120)}::${groundingKey.slice(0, 260)}`;
-  const cached = getCachedAi(cacheKey);
+  // Scoped, location-aware or multi-turn answers must never hit shared cache.
+  const cacheable = !sessionId && !tourId && !location && !conversation.length
+    && (!Array.isArray(itinerary) || itinerary.length === 0)
+    && journeyStopIndex == null && journeyStopCount == null;
+  const cacheKey = cacheable ? JSON.stringify([
+    language, place, placeId, currentStop, question, knowledgeContext
+  ]) : null;
+  const cached = cacheable ? getCachedAi(cacheKey) : null;
   if (cached) {
     return {
       answer: cached.answer,
@@ -157,7 +153,7 @@ Instructions:
         }
       };
 
-      const resp = await fetch(url, {
+      const resp = await fetchImpl(url, {
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
         method: 'POST',
@@ -171,7 +167,7 @@ Instructions:
         if (candidate) {
           const answer = candidate.trim();
           const meta = { answer, provider: 'gemini', live: true };
-          setCachedAi(cacheKey, meta);
+          if (cacheable) setCachedAi(cacheKey, meta);
           return { ...meta, cached: false, ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
         }
       }
@@ -217,7 +213,7 @@ Instructions:
             modelSource: selection.source,
             sessionId: sessionId ? String(sessionId).slice(0, 80) : null
           };
-          setCachedAi(cacheKey, meta);
+          if (cacheable) setCachedAi(cacheKey, meta);
           return { ...meta, cached: false, ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
         }
       }
@@ -229,7 +225,7 @@ Instructions:
   // 3. Grounded Fallback: Reliable local knowledge matching
   const fallbackAnswer = generateGroundedFallbackResponse(question, place, language, knowledgeContext);
   const fallbackMeta = { answer: fallbackAnswer, provider: 'local-fallback', live: false, fallback: true };
-  setCachedAi(cacheKey, fallbackMeta);
+  // Do not cache fallback: a recovered provider must be tried on the next request.
   return { ...fallbackMeta, cached: false, ttsLang: ttsLangFor(language), elapsedMs: Date.now() - startedAt };
 }
 

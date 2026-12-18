@@ -14,9 +14,11 @@
     "test:e2e:poi": "npx firebase-tools emulators:exec --only auth,firestore --project demo-poi-e2e \"node scripts/test_poi_integration_e2e.mjs\"",
     "preflight:staging": "node scripts/release_preflight.mjs staging",
     "preflight:production": "node scripts/release_preflight.mjs production",
-    "audit:all": "npm test && npm run test:unit && npm run test:rules:poi && npm run test:e2e:poi && npm run build"
+    "audit:all": "npm test && npm run test:unit && npm run test:rules:poi && npm run test:e2e:poi && npm run build",
+    "test:cloudflare:acceptance": "node .qa/cloudflare-acceptance.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.1",
     "@vitejs/plugin-react": "^4.3.4",
     "firebase": "^13.2.0",
     "jsqr": "^1.4.0",
@@ -27,6 +29,7 @@
     "vite": "^6.4.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
     "@firebase/rules-unit-testing": "^6.0.0",
     "firebase-tools": "14.24.2",
     "playwright": "^1.65.0"

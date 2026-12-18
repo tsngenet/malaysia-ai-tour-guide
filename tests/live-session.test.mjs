@@ -158,3 +158,50 @@ test('feedback after end is accepted and snapshot hides tokens', () => {
   assert.ok(!JSON.stringify(core.getState()).includes('invite-1'));
   assert.ok(snap.includes('driver-secret'));
 });
+
+for (const method of ['http', 'socket']) {
+  test('ended session discards GPS history and never replays it (' + method + ')', () => {
+    const { core, tick } = setup();
+    const driver = connect(core, 'driver', 'driver-secret');
+    tick();
+    core.handleMessage(driver.conn, JSON.stringify({ v: 1, type: 'vehicle', id: 'gps', lat: 3.12345, lng: 101.65432 }));
+    core.handleMessage(driver.conn, JSON.stringify({ v: 1, type: 'stop', id: 'stop', index: 1 }));
+    if (method === 'http') core.endByDriverToken('driver-secret');
+    else core.handleMessage(driver.conn, JSON.stringify({ v: 1, type: 'end', id: 'end' }));
+    const passenger = connect(core, 'passenger', 'invite-1', { since: 0 });
+    assert.deepEqual(passenger.socket.sent.map(m => m.type), ['welcome']);
+    assert.equal(passenger.socket.sent[0].state.vehicle, null);
+    assert.equal(passenger.socket.closed.reason, 'trip-ended');
+    assert.deepEqual(core.snapshotForStorage().events, []);
+    assert.equal(JSON.stringify(core.events).includes('3.12345'), false);
+  });
+}
+
+test('restoring a legacy ended snapshot discards its stale GPS data', () => {
+  const { core, tick } = setup();
+  const driver = connect(core, 'driver', 'driver-secret');
+  tick();
+  core.handleMessage(driver.conn, JSON.stringify({ v: 1, type: 'vehicle', id: 'gps', lat: 3.12345, lng: 101.65432 }));
+  const legacy = { ...core.snapshotForStorage(), status: 'ended', endedAt: 1001000 };
+  const restored = new LiveSessionCore();
+  restored.restore(legacy);
+  assert.equal(restored.vehicle, null);
+  assert.deepEqual(restored.events, []);
+  const passenger = connect(restored, 'passenger', 'invite-1', { since: 0 });
+  assert.deepEqual(passenger.socket.sent.map(m => m.type), ['welcome']);
+  assert.deepEqual(restored.snapshotForStorage().events, []);
+});
+
+test('other session invite cannot read a trip or affect its state', () => {
+  const { core, tick } = setup();
+  const other = new LiveSessionCore();
+  other.create({ sessionId: 'sess-2', driverId: 'driver-b', driverToken: 'other-driver', inviteToken: 'other-invite' });
+  assert.throws(() => connect(core, 'passenger', 'other-invite'), e => e.code === 'invite-token-invalid');
+  assert.throws(() => connect(other, 'driver', 'driver-secret'), e => e.code === 'driver-token-invalid');
+  const p = connect(other, 'passenger', 'other-invite');
+  const driver = connect(core, 'driver', 'driver-secret');
+  tick();
+  core.handleMessage(driver.conn, JSON.stringify({ v: 1, type: 'vehicle', id: 'gps', lat: 3.12345, lng: 101.65432 }));
+  assert.equal(other.getState().vehicle, null);
+  assert.deepEqual(p.socket.sent.map(m => m.type), ['welcome']);
+});

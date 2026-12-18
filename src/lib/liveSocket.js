@@ -84,6 +84,7 @@ export function createLiveSocket({
   }
 
   function handleFrame(raw) {
+    if (stopped) return;
     let msg;
     try {
       msg = JSON.parse(raw);
@@ -97,13 +98,25 @@ export function createLiveSocket({
       seenIds.add(msg.id);
       if (seenIds.size > 500) seenIds.delete(seenIds.values().next().value);
     }
+    // A terminal snapshot is authoritative even when a reconnect receives it
+    // instead of the ended broadcast. Never deliver stale coordinates to callbacks.
+    if (['welcome', 'snapshot', 'resync', 'state'].includes(msg.type) && msg.state?.status === 'ended') {
+      const terminalState = { ...msg.state, vehicle: null };
+      lastSeq = Math.max(lastSeq, terminalState.seq || 0);
+      stopped = true;
+      queue.length = 0;
+      cleanup();
+      onMessage({ ...msg, state: terminalState });
+      onState(terminalState);
+      onEnded(terminalState);
+      return;
+    }
     onMessage(msg);
     if (msg.type === 'welcome' || msg.type === 'snapshot' || msg.type === 'resync') {
       if (msg.state) {
         lastSeq = Math.max(lastSeq, msg.state.seq || 0);
         onState(msg.state);
         if (msg.state.vehicle) onVehicle(msg.state.vehicle);
-        if (msg.state.status === 'ended') onEnded(msg.state);
       }
       return;
     }
@@ -117,9 +130,10 @@ export function createLiveSocket({
     }
     if (msg.type === 'ended') {
       if (acceptSeq(msg)) {
-        onEnded(msg);
         stopped = true;
+        queue.length = 0;
         cleanup();
+        onEnded(msg);
       }
     }
   }

@@ -132,7 +132,7 @@ export class LiveSessionCore {
       currentIndex: this.currentIndex,
       createdAt: this.createdAt,
       endedAt: this.endedAt,
-      events: this.events.slice(-this.limits.eventLogSize)
+      events: this.status === 'ended' ? [] : this.events.slice(-this.limits.eventLogSize)
     };
   }
 
@@ -144,11 +144,11 @@ export class LiveSessionCore {
     this.inviteToken = data.inviteToken;
     this.status = data.status;
     this.seq = data.seq || 0;
-    this.vehicle = data.vehicle || null;
+    this.vehicle = this.status === 'ended' ? null : (data.vehicle || null);
     this.currentIndex = data.currentIndex || 0;
     this.createdAt = data.createdAt || 0;
     this.endedAt = data.endedAt || null;
-    this.events = Array.isArray(data.events) ? data.events.slice(-this.limits.eventLogSize) : [];
+    this.events = this.status !== 'ended' && Array.isArray(data.events) ? data.events.slice(-this.limits.eventLogSize) : [];
     return true;
   }
 
@@ -196,6 +196,12 @@ export class LiveSessionCore {
       state: this.getState()
     });
 
+    // Ended trips expose only the terminal snapshot, never historical GPS events.
+    if (this.status === 'ended') {
+      this.closeConnection(conn, 'trip-ended');
+      return conn;
+    }
+
     if (Number.isInteger(since) && since >= 0) {
       const oldest = this.events[0]?.seq ?? this.seq + 1;
       const missed = this.events.filter((ev) => ev.seq > since);
@@ -212,7 +218,6 @@ export class LiveSessionCore {
         for (const ev of missed) this.sendTo(conn, ev);
       }
     }
-    if (this.status === 'ended') this.closeConnection(conn, 'trip-ended');
     return conn;
   }
 
@@ -311,6 +316,7 @@ export class LiveSessionCore {
           this.status = 'ended';
           this.endedAt = this.now();
           this.vehicle = null;
+          this.events = [];
           this.broadcast('ended', { sessionId: this.sessionId, endedAt: this.endedAt, id: msgId });
           result = this.sendTo(conn, {
             v: PROTOCOL_VERSION,
@@ -366,6 +372,7 @@ export class LiveSessionCore {
     this.status = 'ended';
     this.endedAt = this.now();
     this.vehicle = null;
+    this.events = [];
     this.broadcast('ended', { sessionId: this.sessionId, endedAt: this.endedAt });
     this.closeAll('trip-ended');
     return this.getState();

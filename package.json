@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "postbuild": "node .qa/cloud/verify.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "start": "node server.mjs",
     "test": "node test_route_builder.mjs && node test_integration.mjs && node --test test_ai_provider.mjs",
@@ -15,7 +16,8 @@
     "preflight:staging": "node scripts/release_preflight.mjs staging",
     "preflight:production": "node scripts/release_preflight.mjs production",
     "audit:all": "npm test && npm run test:unit && npm run test:rules:poi && npm run test:e2e:poi && npm run build",
-    "test:cloudflare:acceptance": "node .qa/cloudflare-acceptance.mjs"
+    "test:cloudflare:acceptance": "node .qa/cloudflare-acceptance.mjs",
+    "test:recorded:browser": "node .qa/recorded-passenger-arrival.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",

@@ -1,18 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPoiStore, createPrivateStore } from '../poi/store.js';
 import { ROLES } from '../poi/access.js';
-import { auth } from '../lib/firebase.js';
-import { onAuthStateChanged } from 'firebase/auth';
-
-/**
- * STORAGE: the POI master here is BROWSER-LOCAL (localStorage). It is not synced to Firebase.
- * Cloud-side rules for `poi_master`, `poi_imports` and `driver_poi_private` exist in firestore.rules and are
- * emulator-tested, but the UI does not yet read or write those collections.
- *
- * ROLE: derived from the real Firebase sign-in. Signed out = passenger; signed in = driver; a custom
- * claim role of reviewer/operator/admin maps to reviewer/admin. Because the store is local, this is a UI
- * gate only; backend enforcement lives in the rules. A demo role switcher exists in dev builds only.
- */
+import {onDriverAuthStateChanged} from '../lib/backend.js';
+// The catalogue is device-local. Only admin-controlled claims can elevate the UI role.
 export const poiStore = createPoiStore();
 export const privateStore = createPrivateStore();
 
@@ -24,16 +14,9 @@ const emit = () => listeners.forEach((fn) => fn());
 let authRole = 'passenger';
 let authUid = '';
 if (typeof window !== 'undefined') {
-  onAuthStateChanged(auth, async (user) => {
-    if (!user) { authRole = 'passenger'; authUid = ''; emit(); return; }
-    authUid = user.uid;
-    authRole = 'driver';
-    emit();
-    try {
-      const claims = (await user.getIdTokenResult()).claims;
-      if (claims.role === 'admin') authRole = 'admin';
-      else if (claims.role === 'reviewer' || claims.role === 'operator') authRole = 'reviewer';
-    } catch { /* keep driver */ }
+  onDriverAuthStateChanged(user=>{
+    authUid=user?.uid || '';
+    authRole=!user?'passenger':user.role==='admin'?'admin':['reviewer','operator'].includes(user.role)?'reviewer':'driver';
     emit();
   });
 }

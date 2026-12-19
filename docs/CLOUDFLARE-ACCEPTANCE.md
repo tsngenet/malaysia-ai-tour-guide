@@ -1,61 +1,24 @@
-# MAIG Cloudflare acceptance — implementation checkpoint
-Baseline: d1b1e675f1d71a6f1c446a5e509c7bd8236cdc05, PR #5.
-This is a **partial implementation, not a release candidate**.
+# MAIG integrated staging
 
-## What is implemented
-- Paid voice defaults off in the browser and Pages /api/speak; a configured
-  vendor key is not consent to generate audio. Existing VoiceStudio UI/assets
-  are not edited. Both public and server flags require explicit "true".
-- Removed shared Cloudflare AI response cache and disabled local shared cache
-  for session, location, itinerary and conversation-specific requests. Fallback
-  responses are not cached. Tests use fake providers and consume no credits.
-- Versioned MAIG-only Supabase profile and itinerary SQL, plus standalone
-  authentication/itinerary adapter, with local PGlite authorization tests.
-  The adapter is intentionally **not wired** to the current Firebase runtime.
-- 60-case registry and fail-closed live acceptance runner. G1–G4 are implemented;
-  other cases report BLOCKED until actual scenario implementations exist.
-  Neither a blocked check nor a simulated provider result can count as passing.
-  Run npm run test:cloudflare:acceptance on an allowlisted Pages staging origin.
+The Vite entry points are the existing MAIG app and passenger app. The operator route is /#/operator. Voice Studio is in the signed-in driver workspace under Settings. Provider actions remain disabled. The POI collection stays device-local.
 
-## Live preflight and deployment inventory
-Read-only Cloudflare inspection: Pages project maig-staging, latest deployment
-cded9fbb-c669-420c-b147-24d74e9dce1d, Git branch main with automatic production
-deployments disabled; preview builds currently restricted to maig-staging-release.
-Existing Workers: maig-staging, maig-voice-staging, drivercore-staging. The
-repository's maig-live-staging Worker is not yet deployed under that name.
-The existing preview build configuration lists Firebase variables; do not
-activate this partial branch as the staging deployment.
+## Deployment
 
-The only visible Supabase organization is drivercore and its only listed project
-is drivercore-staging. Obtain confirmation to provision a **separate** MAIG
-project in Singapore at zero incremental cost. Never run MAIG migrations against
-DriverCore. The provider's cost approval is required if it quotes a nonzero cost.
+1. Use a new MAIG Supabase project in Singapore. Inspect the empty project and apply the three migrations in filename order. Never use DriverCore credentials. Keep email confirmation on, configure the auth site URL and redirects for MAIG staging. Driver roles and agency claims come only from app metadata. Guest membership uses an opaque per-device secret and does not require anonymous Supabase sign-up.
+2. Set VITE_MAIG_SUPABASE_URL and VITE_MAIG_PUBLISHABLE_KEY on the MAIG staging Pages environment for both build and Functions. The publishable key is the only key accepted by the client. Leave both paid voice settings off. Without these values the build permits the existing public itinerary reader but cannot authenticate or join live trips.
+3. Deploy workers/live-session to maig-live-staging with its SQLite Durable Object binding. Supply MAIG_URL and MAIG_KEY for the same project (publishable key only). Verify /health reports configured. Use VITE_LIVE_WS_URL for a different MAIG staging subdomain. Keep LOCAL_TEST unset on Cloudflare. Authorize using the first WebSocket frame. Never log it or membership bodies. The Worker stores the current plan and last GPS fix. The service rejects stale locations, unauthorized roles and invalid plans.
+4. Build with npm ci and npm run build -- --mode staging. Use the protected branch deployment on the existing maig-staging Pages project. Confirm both entry points, the same-origin weather and typed Ask handlers, and the Worker. No Firebase or production deployment. Use the signed-in live trip to test provider grounding. Other questions receive prepared fallback information.
+5. Run npm run test:cloudflare:acceptance with MAIG_STAGING_URL and PLAYWRIGHT_CHROMIUM_EXECUTABLE. The original 60-item gate stays closed unless every assertion passes. A public-shell run cannot verify the integrated protected branch. Check physical Android separately. Keep the last known working staging deployment until the integrated environment passes.
 
-In this execution environment Chromium's launcher is installed but its binary
-is missing. Playwright's browser download failed. On the existing live Pages
-deployment G1 (PWA manifest) passed; the other 59 checks were blocked, including
-G2–G4 by unavailable Chromium. No candidate was deployed.
+## Local regression
 
-## Required continuation before deployment
-1. Provision and inspect the approved MAIG-only project; apply and verify
-   migrations after reviewing RLS and auth configuration. Enable anonymous
-   sign-in only with anti-abuse controls. Do not bypass email verification.
-2. Complete POI/role metadata, transactional departure, invite/membership,
-   ratings/storage migrations, with local and hosted authorization tests.
-3. Integrate the adapter into the UI and replace all direct Firebase imports
-   in src/passenger.jsx, src/DepartureControl.jsx, src/AgencyInbox.jsx,
-   src/lib/liveVehicle.js, src/poi/runtime.js and src/lib/firebase.js consumers.
-   Preserve existing user paths, camera, maps, POI screens and VoiceStudio.
-4. Secure Cloudflare live Worker session creation and socket authorization
-   against authoritative Supabase driver/membership checks, then test on the
-   isolated Worker. Never allow silent Firebase vehicle fallback.
-5. Implement the remaining 56 live acceptance scenarios, fixture cleanup,
-   and proof of deployment identity. Build an independently installable
-   candidate, deploy to isolated preview, and run the complete gate. No
-   production deployment and no Firebase deployment.
-6. Only after 60/60 valid checks pass on the candidate, promote to approved
-   staging and repeat. Record real-device test separately.
+Run npm run test:unit, npm run build, npm test, and CHROME_PATH=/path/to/chromium npm run test:recorded:browser. The recorded arrival test uses browser-only test adapters. For a full local integration run, install miniflare@3.20250718.2 in a scratch prefix and point MINIFLARE_MODULE to its dist/src/index.js. From repository root run the following with CHROME_PATH set. The disposable test build must never be uploaded.
 
-Flags in .env.example document voice defaults; the separate MAIG backend staging
-build profile, deploy workflow and live service credentials are not configured
-yet. Do not claim migration or staging acceptance is complete.
+```sh
+tmp=$(mktemp -d)
+node_modules/.bin/esbuild workers/live-session/index.js --bundle --format=esm --outfile="$tmp/worker.js"
+VITE_MAIG_SUPABASE_URL=https://localtest.supabase.co VITE_MAIG_PUBLISHABLE_KEY=sb_publishable_loopback VITE_LIVE_WS_URL=http://127.0.0.1:8789 npm run build -- --mode staging --outDir "$tmp/app"
+MAIG_TEST_DIST="$tmp/app" MAIG_TEST_WORKER="$tmp/worker.js" node .qa/local-integrated.mjs
+```
+
+This automated test uses PGlite and Miniflare with intercepted Auth and REST requests. It drives a real QR and two independent mobile Chromium contexts, changes the plan, plays test audio and ends the trip. It cannot establish hosted provider, device or deployment acceptance.

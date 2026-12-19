@@ -73,11 +73,13 @@ test('resumable WebSocket client reconnects with since seq, dedupes and heartbea
     onEnded: () => { ended += 1; }
   });
   assert.equal(FakeWS.instances.length, 1);
-  assert.ok(FakeWS.instances[0].url.startsWith('wss://live.example.test/session/sess%2F1/ws?role=passenger&token=invite'));
+  assert.ok(FakeWS.instances[0].url.startsWith('wss://live.example.test/session/sess%2F1/ws?role=passenger'));
   const ws1 = FakeWS.instances[0];
   ws1.open();
-  assert.equal(statuses.at(-1), 'connected');
+  assert.ok(!ws1.url.includes('invite'));
+  assert.equal(ws1.sent[0].token,'invite');
   ws1.deliver({ v: 1, type: 'welcome', id: 'w1', seq: 0, state: { sessionId: 'sess/1', status: 'active', seq: 0, vehicle: null } });
+  assert.equal(statuses.at(-1), 'connected');
   ws1.deliver({ v: 1, type: 'vehicle', id: 'e1', seq: 1, lat: 3.1, lng: 101.6 });
   ws1.deliver({ v: 1, type: 'vehicle', id: 'e1', seq: 1, lat: 3.1, lng: 101.6 });
   assert.equal(vehicles.length, 1);

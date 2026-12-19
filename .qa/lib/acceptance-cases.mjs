@@ -1,7 +1,7 @@
 export const cases = Object.freeze([
   {
     "id": "A1",
-    "name": "driver signs in (emulator account)"
+    "name": "driver signs in to MAIG Supabase staging"
   },
   {
     "id": "A2",
@@ -13,7 +13,7 @@ export const cases = Object.freeze([
   },
   {
     "id": "A4",
-    "name": "driver saves the draft to Firestore"
+    "name": "driver saves the draft to Supabase"
   },
   {
     "id": "A5",
@@ -93,7 +93,7 @@ export const cases = Object.freeze([
   },
   {
     "id": "E2",
-    "name": "unauthenticated read of driverDepartures pointer is denied"
+    "name": "unauthenticated read of driver departure pointer is denied"
   },
   {
     "id": "E3",

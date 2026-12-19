@@ -20,6 +20,7 @@ import {
   getScheduleWarnings
 } from '../lib/scheduleEngine.js';
 import {
+  client as backend,
   onDriverAuthStateChanged,
   loginDriver,
   registerDriver,
@@ -27,7 +28,7 @@ import {
   logoutDriver,
   saveDraftTour,
   publishTourSnapshot
-} from '../lib/firebase.js';
+} from '../lib/backend.js';
 
 import {DepartureControl} from '../DepartureControl.jsx';
 
@@ -79,7 +80,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   // Agreed tour package limit (default 10 hours)
   const [agreedLimitHours, setAgreedLimitHours] = useState(10);
 
-  // Driver Authentication State (Phase 1C: Genuine Firebase Auth)
+  // Driver Authentication State (Supabase)
   const [driverSession, setDriverSession] = useState(null);
   const [savedDrafts, setSavedDrafts] = useState([]);
   const [showRecorder,setShowRecorder]=useState(false);
@@ -108,6 +109,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
   async function handleDriverLogin(e) {
     if (e) e.preventDefault();
+    if(!backend){setLoginError('Staging sign-in is unavailable while MAIG is being connected.');return;}
     setLoginError('');
     setLoginNotice('');
     if (authMode === 'register' && loginPassword !== confirmPassword) {
@@ -119,6 +121,10 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       const session = authMode === 'register'
         ? await registerDriver(loginEmail, loginPassword)
         : await loginDriver(loginEmail.trim(), loginPassword);
+      if (session.pendingEmailConfirmation) {
+        setLoginNotice('Check your email to confirm your account, then sign in.');
+        setAuthMode('login');setLoginPassword('');setConfirmPassword('');return;
+      }
       setDriverSession(session);
       setShowLoginModal(false);
       setLoginPassword('');
@@ -132,7 +138,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
         'auth/invalid-email': 'Enter a valid email address.',
         'auth/weak-password': 'Choose a stronger password.',
         'auth/invalid-credential': 'Email or password is incorrect. You can register a new account.',
-        'auth/operation-not-allowed': 'Email/password registration is not enabled for this Firebase project.',
+        'auth/operation-not-allowed': 'Email/password registration is not enabled for this project.',
         'auth/too-many-requests': 'Too many attempts. Please try again later.'
       };
       setLoginError(friendlyErrors[code] || 'Authentication failed. Please try again.');
@@ -480,7 +486,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
     setSaveMessage('Saving…');
     try {
-      // Firestore queues writes while offline and the promise then never settles; surface that explicitly.
+      // Keep the editable local copy if the network does not respond.
       await Promise.race([
         saveDraftTour(draft),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000))
@@ -501,7 +507,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       return;
     }
 
-    // Firestore snapshots are immutable: publishing edits to an already published tour
+    // Public tour snapshots are immutable: publishing edits to an already published tour
     // must generate a new tour ID and passenger code rather than silently fail to update.
     const requiresNewIdentity = !activeTour.tourId || activeTour.tourId === DEFAULT_TOUR_ID || activeTour.publicationStatus === 'published' || !!getTourById(activeTour.tourId, false);
     const newCode = requiresNewIdentity || !activeTour.code || activeTour.code === 'MYTG-8812'
@@ -528,7 +534,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
     });
 
     try {
-      // Never show a passenger QR unless Firestore confirms this published snapshot exists.
+      // Never show a passenger QR unless Supabase confirms this published snapshot exists.
       await publishTourSnapshot(snapshot);
       setActiveTour(snapshot);
       saveTourToStore(snapshot);
@@ -556,7 +562,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   const activeTourCode = publishedSnapshot?.code || activeTour.code || 'MYTG-8812';
   const activePassengerUrl = typeof window !== 'undefined'
     ? `${window.location.origin}/?tour=${activeTourCode}`
-    : (publishedSnapshot?.passengerLink || activeTour.passengerLink || `https://msiatguide.web.app/?tour=${activeTour.tourId}`);
+    : (publishedSnapshot?.passengerLink || activeTour.passengerLink || `https://maig-staging.pages.dev/?tour=${activeTour.tourId}`);
 
   // Generate real, scannable QR Code whenever active passenger URL changes
   useEffect(() => {
@@ -591,6 +597,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
         </div>
         <div className="operator-header-actions">
           <button type="button" className="btn-secondary" onClick={onOpenDriver}>My map & places</button>
+          <button type="button" className="btn-secondary" onClick={()=>driverSession ? document.getElementById('passenger-departure')?.scrollIntoView() : setShowLoginModal(true)}>Passenger departure</button>
           <button type="button" className="btn-primary" onClick={openRecorder}>My Tour Recorder</button>
           <button type="button" className="btn-secondary" onClick={()=>setPoster({tour:{...activeTour,title:{...activeTour.title,en:titleEn},startTime,stops},confirmed:false})}>Preview Poster</button>
           <button type="button" className="btn-secondary" onClick={onSwitchToReview}>
@@ -627,7 +634,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span className="driver-status-dot unauth" />
               <span className="driver-session-prompt">
-                Driver sign-in is required to save drafts and publish itineraries.
+                {backend ? 'Driver sign-in is required to save drafts and publish itineraries.' : 'The staging database is not connected yet. Driver sign-in and live departures are unavailable.'}
               </span>
             </div>
             <button
@@ -1206,7 +1213,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       )}
 
       {/* QR & Published Snapshot Modal */}
-      <DepartureControl tour={{...activeTour,stops,startTime,title:{...activeTour.title,en:titleEn}}} uid={driverSession?.uid}/>
+      <DepartureControl key={driverSession?.uid} tour={{...activeTour,stops,startTime,title:{...activeTour.title,en:titleEn}}} uid={driverSession?.uid}/>
       {showQrModal && (
         <div className="modal-backdrop" onClick={() => setShowQrModal(false)}>
           <div className="modal-card qr-card" onClick={(e) => e.stopPropagation()}>

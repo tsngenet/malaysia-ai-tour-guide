@@ -28,7 +28,7 @@ test('custom and Gemini credentials remain separate', () => {
 async function withServer(env, scenario, run) {
   const preload = `
     globalThis.fetch = async (url, options) => {
-      if (options.redirect !== 'error') throw new Error('Redirect protection missing');
+      if (options.redirect !== 'manual') throw new Error('Redirect protection missing');
       const payload = JSON.parse(options.body);
       if (${JSON.stringify(scenario)} === 'timeout') {
         return new Promise((resolve, reject) => {

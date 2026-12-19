@@ -14,3 +14,11 @@
 .day-editor button:focus-visible,.day-step:focus-visible{outline:3px solid #14629b}
 @media(max-width:360px){.day-periods{grid-template-columns:1fr}.day-periods b{display:inline-block;min-width:76px}}
 .stop-controls-row .control-inline{flex-wrap:wrap}
+.departure-panel{margin:20px auto 100px;max-width:680px;box-sizing:border-box;width:100%;padding:18px;overflow-wrap:anywhere;color:#272227;background:white;border-radius:18px;border:1px solid #e8e3de;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.departure-panel>img{justify-self:center;max-width:100%;height:auto}
+.departure-panel details{border-block:1px solid #ece6de;padding-block:12px}
+.departure-panel summary{cursor:pointer;font-weight:600;color:#95152d;padding:10px 0}
+.departure-panel label{display:grid;gap:6px;margin-block:12px;font-size:15px}
+.departure-panel select,.departure-panel input{box-sizing:border-box;max-width:100%;min-width:0;width:100%;padding:10px;min-height:44px;border:1px solid #ddd4ca;border-radius:9px;background:white;font-size:16px}
+.departure-panel a{color:#9d142b}
+.departure-panel [role=alert]{color:#ae1231}

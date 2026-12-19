@@ -1,8 +1,3 @@
-/**
- * Initial MAIG Supabase auth/itinerary adapter. Deliberately not selected by
- * the app until passenger membership and departure transports are migrated.
- * Never use elevated credentials in this module.
- */
 import { createClient } from '@supabase/supabase-js';
 import { serializeTourStops, serializePublishedTourStops } from './tourSerialization.js';
 
@@ -20,7 +15,7 @@ function unwrap(result) {
 }
 export function driverSession(user) {
   if (!user || user.is_anonymous || !user.id || !user.email) return null;
-  return {uid:user.id,email:user.email,displayName:user.email.split('@')[0] || 'Driver',role:'user'};
+  return {uid:user.id,email:user.email,displayName:user.email.split('@')[0] || 'Driver',role:user.app_metadata?.role || 'user'};
 }
 export function createMaigAuthItineraryService(client) {
   const requireDriver = async () => {
@@ -38,7 +33,8 @@ export function createMaigAuthItineraryService(client) {
     },
     async registerDriver(email,password) {
       if (typeof password !== 'string' || password.length < 8) throw Error('Use a password with at least 8 characters.');
-      const result = unwrap(await client.auth.signUp({email:String(email).trim().toLowerCase(),password}));
+      const result = unwrap(await client.auth.signUp({email:String(email).trim().toLowerCase(),password,
+        options:globalThis.location?{emailRedirectTo:location.origin+'/'}:undefined}));
       if (!result.session) return {pendingEmailConfirmation:true};
       return driverSession(result.user);
     },

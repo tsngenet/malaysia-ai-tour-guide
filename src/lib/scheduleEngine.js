@@ -274,7 +274,7 @@ export function createPublishedSnapshot(tourDraft, options = {}) {
     stops: schedule.scheduledStops,
     // Use the current Hosting origin when supplied by the caller (staging/production).
     // Server-side/unit-test callers retain the baseline origin unless overridden.
-    passengerLink: `${String(options.passengerOrigin || 'https://msiatguide.web.app').replace(/\/$/, '')}/?tour=${encodeURIComponent(code)}`
+    passengerLink: `${String(options.passengerOrigin || 'https://maig-staging.pages.dev').replace(/\/$/, '')}/?tour=${encodeURIComponent(code)}`
   };
 }
 

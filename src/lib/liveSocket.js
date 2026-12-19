@@ -15,7 +15,7 @@ export function wsUrlFromBase(baseUrl, sessionId, { role, token, since = 0 } = {
   u.protocol = u.protocol === 'https:' ? 'wss:' : u.protocol === 'http:' ? 'ws:' : u.protocol;
   u.pathname = `${u.pathname.replace(/\/+$/, '')}/session/${encodeURIComponent(sessionId)}/ws`;
   u.searchParams.set('role', role);
-  u.searchParams.set('token', token);
+  // Authentication travels in the first frame, never in a logged URL.
   if (since > 0) u.searchParams.set('since', String(since));
   return u.toString();
 }
@@ -39,10 +39,11 @@ export function createLiveSocket({
   random = Math.random,
   now = () => Date.now(),
   setTimeoutImpl = setTimeout,
-  clearTimeoutImpl = clearTimeout
+  clearTimeoutImpl = clearTimeout,
 } = {}) {
   let ws = null;
   let stopped = false;
+  let ready = false;
   let lastSeq = 0;
   let attempt = 0;
   let reconnectTimer = null;
@@ -53,7 +54,7 @@ export function createLiveSocket({
   let msgCounter = 0;
 
   function sendRaw(message) {
-    if (ws && ws.readyState === 1) {
+    if (ready && ws && ws.readyState === 1) {
       ws.send(JSON.stringify(message));
       return true;
     }
@@ -71,7 +72,7 @@ export function createLiveSocket({
       type,
       id: payload.id || `${role}-${now()}-${msgCounter}`,
       ts: now(),
-      ...payload
+      ...payload,
     };
     return sendRaw(message);
   }
@@ -97,6 +98,7 @@ export function createLiveSocket({
       seenIds.add(msg.id);
       if (seenIds.size > 500) seenIds.delete(seenIds.values().next().value);
     }
+    if (msg.type === 'welcome' && !ready) welcomed();
     onMessage(msg);
     if (msg.type === 'welcome' || msg.type === 'snapshot' || msg.type === 'resync') {
       if (msg.state) {
@@ -170,31 +172,47 @@ export function createLiveSocket({
       scheduleReconnect();
       return;
     }
-    ws.onopen = () => {
-      attempt = 0;
-      lastMessageAt = now();
-      onStatus({ status: 'connected', resumedFrom: lastSeq });
-      while (queue.length && ws && ws.readyState === 1) {
-        ws.send(JSON.stringify(queue.shift()));
+    ws.onopen = async () => {
+      const socket = ws;
+      try {
+        const credential = typeof token === 'function' ? await token() : token;
+        if (ws !== socket || stopped) return;
+        socket.send(JSON.stringify({ v: 1, type: 'auth', token: credential }));
+      } catch {
+        socket.close();
       }
-      heartbeatTimer = setInterval(() => {
-        if (now() - lastMessageAt > staleAfterMs) {
-          try { ws?.close(); } catch { /* ignore */ }
-          return;
-        }
-        sendRaw({ v: LIVE_PROTOCOL_VERSION, type: 'ping', id: `ping-${now()}`, ts: now() });
-      }, heartbeatMs);
     };
     ws.onmessage = (event) => handleFrame(event.data);
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      ready = false;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       heartbeatTimer = null;
       ws = null;
+      if (event?.code === 1008) onStatus({ status: 'error' });
       if (!stopped) scheduleReconnect();
     };
-    ws.onerror = () => {
-      onStatus({ status: 'error' });
-    };
+    ws.onerror = () => onStatus({ status: 'error' });
+  }
+
+  function welcomed() {
+    ready = true;
+    attempt = 0;
+    lastMessageAt = now();
+    onStatus({ status: 'connected', resumedFrom: lastSeq });
+    const fix = queue.pop();
+    queue.length = 0;
+    if (fix && now() - fix.fixTime < 30000) ws.send(JSON.stringify(fix));
+    heartbeatTimer = setInterval(() => {
+      if (now() - lastMessageAt > staleAfterMs) {
+        try {
+          ws?.close();
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      sendRaw({ v: LIVE_PROTOCOL_VERSION, type: 'ping', id: `ping-${now()}`, ts: now() });
+    }, heartbeatMs);
   }
 
   connect();
@@ -206,6 +224,6 @@ export function createLiveSocket({
       stopped = true;
       cleanup();
       onStatus({ status: 'closed' });
-    }
+    },
   };
 }

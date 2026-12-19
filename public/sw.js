@@ -5,7 +5,14 @@ const TILE_MAX_ENTRIES=180;
 const PRECACHE=/*__PRECACHE_START__*/['/index.html','/manifest.webmanifest','/favicon.svg']/*__PRECACHE_END__*/;
 const STATIC=new Set(PRECACHE);
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(PRECACHE.map(url=>new Request(url,{cache:'reload',credentials:'same-origin',redirect:'error'})))));
+  // Pages redirects HTML filenames to clean paths. Store the canonical response
+  // under the build's key without following cross-origin login redirects.
+  event.waitUntil(caches.open(CACHE).then(cache=>Promise.all(PRECACHE.map(async key=>{
+    const url=key==='/index.html'?'/':key==='/passenger.html'?'/passenger':key;
+    const response=await fetch(url,{cache:'reload',credentials:'same-origin',redirect:'error'});
+    if(!response.ok)throw Error('Incomplete app shell');
+    await cache.put(key,response);
+  }))));
   // An update waits for existing tabs to close; do not replace a running recorder's app shell.
 });
 self.addEventListener('activate',event=>{

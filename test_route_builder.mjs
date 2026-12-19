@@ -335,12 +335,12 @@ runTest('Req 17: Stop duration override updates departure timestamp', () => {
 });
 
 // 18. Published snapshot passengerLink contains correct domain and code
-runTest('Req 18: Published snapshot passengerLink contains msiatguide.web.app domain and tour id/code', () => {
+runTest('Req 18: Published snapshot passengerLink uses MAIG staging fallback and tour id/code', () => {
   const snap = createPublishedSnapshot({
     tourId: 'custom-tour-kl',
     stops: []
   });
-  assert.ok(snap.passengerLink.startsWith('https://msiatguide.web.app/?tour='));
+  assert.ok(snap.passengerLink.startsWith('https://maig-staging.pages.dev/?tour='));
   assert.ok(snap.passengerLink.includes(snap.tourId) || snap.passengerLink.includes(snap.code));
 });
 

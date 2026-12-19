@@ -154,7 +154,7 @@ Instructions:
       };
 
       const resp = await fetchImpl(url, {
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
@@ -183,7 +183,7 @@ Instructions:
       recordExternalAiCall();
       const conversationMessages = conversation.map((entry) => ({ role: entry.role, content: entry.content }));
       const resp = await fetchImpl(customEndpoint, {
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
         method: 'POST',
         headers: {

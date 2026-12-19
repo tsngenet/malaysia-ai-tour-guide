@@ -1,28 +1,31 @@
-/**
- * MAIG live-session Cloudflare Worker (Durable Objects + WebSockets).
- *
- * Routes:
- *   GET  /health
- *   POST /session/:sessionId/create   { driverId, driverToken, inviteToken, currentIndex? }
- *   GET  /session/:sessionId/state?role=driver|passenger&token=...
- *   POST /session/:sessionId/end      { driverToken }
- *   GET  /session/:sessionId/ws?role=driver|passenger&token=...&since=<seq>  (WebSocket upgrade)
- *
- * Tokens never appear in URLs logged by the Worker (only passed to the DO).
- */
-import { LiveSessionCore, LiveSessionError, PROTOCOL_VERSION } from './session-core.mjs';
+import { LiveSessionCore } from './session-core.mjs';
+import { visitMinutes } from '../../src/lib/dayPlan.js';
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
-};
-
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS }
+// Only the MAIG staging app can connect from the browser. The identity check
+// below runs independently for every connection, including reconnects.
+const allowed = (origin) => /^https:\/\/(?:[a-z0-9-]+\.)?maig-staging\.pages\.dev$/.test(origin);
+const json = (o, status = 200) => Response.json(o, { status, headers: { 'Cache-Control': 'no-store' } });
+async function verify(env, sid, role, token, action = 'verify') {
+  if (!['driver', 'passenger'].includes(role) || !token || typeof token !== 'string' || token.length > 6000)
+    throw Error('denied');
+  const driver = role === 'driver';
+  const response = await fetch(env.MAIG_URL + '/rest/v1/rpc/' + (driver ? 'maig_driver' : 'maig_member'), {
+    method: 'POST',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(10000),
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: env.MAIG_KEY,
+      ...(driver ? { Authorization: 'Bearer ' + token } : {}),
+    },
+    body: JSON.stringify(driver ? { sid, action } : { sid, credential: token }),
   });
+  if (!response.ok) throw Error('denied');
+  const data = await response.json();
+  if (driver && action === 'end' && data?.ended) return data;
+  if (!driver && data?.status === 'ended') return data;
+  if (!data?.route?.stops?.length || !(Date.parse(data.expires) > Date.now())) throw Error('denied');
+  return data;
 }
 
 export class LiveSession {
@@ -30,149 +33,163 @@ export class LiveSession {
     this.state = state;
     this.env = env;
     this.core = new LiveSessionCore();
-    this.loaded = false;
-    this.ready = state.blockConcurrencyWhile(async () => {
-      const saved = await state.storage.get('session');
-      if (saved) this.core.restore(saved);
-      this.loaded = true;
+    state.blockConcurrencyWhile(async () => {
+      const snapshot = await state.storage.get('session');
+      if (snapshot) {
+        this.core.restore(snapshot);
+        this.lastFix = snapshot.lastFix;
+      }
     });
-    this.sockets = new Map();
   }
-
   async persist() {
-    if (this.core.status === 'ended') {
-      await this.state.storage.put('session', this.core.snapshotForStorage());
-      await this.state.storage.deleteAlarm?.().catch?.(() => {});
-      return;
-    }
-    await this.state.storage.put('session', this.core.snapshotForStorage());
+    const snapshot = this.core.snapshotForStorage();
+    // Keep the current fix only. Reconnecting clients get an authoritative snapshot.
+    await this.state.storage.put('session', { ...snapshot, events: [], lastFix: this.lastFix || 0 });
   }
-
+  async finish() {
+    if (this.core.status === 'active') this.core.endByDriverToken(this.core.driverToken);
+    this.core.events = [];
+    this.core.status = 'ended';
+    await this.state.storage.deleteAll();
+  }
+  async alarm() {
+    await this.finish();
+  }
   async fetch(request) {
-    await this.ready;
-    const url = new URL(request.url);
-    const path = url.pathname;
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-
-    if (path.endsWith('/create') && request.method === 'POST') {
-      let body;
+    const url = new URL(request.url),
+      sid = url.pathname.split('/')[2];
+    if (url.pathname.endsWith('/end') && request.method === 'POST') {
       try {
-        body = await request.json();
+        await verify(
+          this.env,
+          sid,
+          'driver',
+          request.headers.get('Authorization')?.replace(/^Bearer /, ''),
+          'end',
+        );
+        await this.finish();
+        return json({ ended: true });
       } catch {
-        return json({ error: 'invalid-json' }, 400);
-      }
-      try {
-        const state = this.core.create({
-          sessionId: body.sessionId || url.pathname.split('/')[2],
-          driverId: body.driverId,
-          driverToken: body.driverToken,
-          inviteToken: body.inviteToken,
-          currentIndex: body.currentIndex,
-          visitMinutes: body.visitMinutes
-        });
-        await this.persist();
-        return json({ ok: true, state });
-      } catch (err) {
-        return this.errorResponse(err);
+        return json({ error: 'Unable to end this trip' }, 403);
       }
     }
-
-    if (path.endsWith('/end') && request.method === 'POST') {
-      let body = {};
+    if (!url.pathname.endsWith('/ws') || request.headers.get('Upgrade') !== 'websocket')
+      return json({ error: 'Invalid request' }, 400);
+    const role = url.searchParams.get('role');
+    const pair = new WebSocketPair(),
+      socket = pair[1];
+    socket.accept();
+    let conn,
+      checking = false,
+      expires = 0,
+      lease;
+    const deadline = setTimeout(() => socket.close(1008, 'Sign in first'), 15000);
+    const cleanup = () => {
+      clearTimeout(deadline);
+      clearTimeout(lease);
+      if (conn) this.core.disconnect(conn.id);
+    };
+    socket.addEventListener('close', cleanup);
+    socket.addEventListener('error', cleanup);
+    socket.addEventListener('message', async ({ data }) => {
       try {
-        body = await request.json();
-      } catch {
-        // fall through to auth error
-      }
-      try {
-        const state = this.core.endByDriverToken(body.driverToken);
-        await this.persist();
-        return json({ ok: true, state });
-      } catch (err) {
-        return this.errorResponse(err);
-      }
-    }
-
-    if (path.endsWith('/state') && request.method === 'GET') {
-      const role = url.searchParams.get('role');
-      const token = url.searchParams.get('token');
-      try {
-        this.core.authenticate(role, token);
-        return json({ ok: true, state: this.core.getState() });
-      } catch (err) {
-        return this.errorResponse(err);
-      }
-    }
-
-    if (path.endsWith('/ws')) {
-      if (request.headers.get('Upgrade') !== 'websocket') {
-        return json({ error: 'websocket-upgrade-required' }, 426);
-      }
-      const role = url.searchParams.get('role');
-      const token = url.searchParams.get('token');
-      const sinceRaw = url.searchParams.get('since');
-      const since = sinceRaw !== null && /^\d+$/.test(sinceRaw) ? Number(sinceRaw) : null;
-      try {
-        this.core.authenticate(role, token);
-        if (this.core.connections.size >= this.core.limits.maxConnections) {
-          throw new LiveSessionError('session-full', 503);
+        if (typeof data !== 'string' || data.length > 8192) throw Error();
+        const msg = JSON.parse(data);
+        if (!conn) {
+          if (checking || msg.type !== 'auth') throw Error();
+          checking = true;
+          const trip = await verify(this.env, sid, role, msg.token);
+          if (trip.status === 'ended') {
+            socket.send(JSON.stringify({ v: 1, type: 'ended' }));
+            socket.close(1000, 'Trip ended');
+            return;
+          }
+          expires = Date.parse(trip.expires);
+          if (this.core.status === 'none') {
+            this.core.create({
+              sessionId: sid,
+              driverId: 'driver',
+              driverToken: crypto.randomUUID(),
+              inviteToken: crypto.randomUUID(),
+              visitMinutes: trip.route.stops.map((s) => visitMinutes(s.durationMinutes)),
+            });
+            await this.state.storage.setAlarm(expires);
+            await this.persist();
+          }
+          if (socket.readyState !== 1 || this.core.status !== 'active') throw Error();
+          clearTimeout(deadline);
+          conn = this.core.connect({
+            role,
+            token: role === 'driver' ? this.core.driverToken : this.core.inviteToken,
+            socket,
+          });
+          // Recheck membership periodically, even if a driver ends via another device.
+          lease = setTimeout(
+            () => socket.close(1000, 'Renew session'),
+            Math.min(300000, Math.max(1, expires - Date.now())),
+          );
+          return;
         }
-      } catch (err) {
-        return this.errorResponse(err);
+        if (Date.now() >= expires || this.core.status !== 'active') throw Error();
+        if (
+          !['vehicle', 'plan', 'ping', 'snapshot'].includes(msg.type) ||
+          (role !== 'driver' && !['ping', 'snapshot'].includes(msg.type))
+        ) {
+          socket.send(JSON.stringify(this.core.errorEnvelope('denied', msg.id, 403)));
+          return;
+        }
+        if (
+          msg.type === 'vehicle' &&
+          (!Number.isFinite(msg.fixTime) ||
+            msg.fixTime <= (this.lastFix || 0) ||
+            msg.fixTime < Date.now() - 30000 ||
+            msg.fixTime > Date.now() + 5000)
+        ) {
+          socket.send(JSON.stringify(this.core.errorEnvelope('stale-location', msg.id, 409)));
+          return;
+        }
+        const seq = this.core.seq;
+        this.core.handleMessage(conn, data);
+        if (this.core.seq !== seq) {
+          if (msg.type === 'vehicle') this.lastFix = msg.fixTime;
+          await this.persist();
+        }
+      } catch {
+        cleanup();
+        socket.close(1008, 'Trip unavailable');
       }
-      const pair = new WebSocketPair();
-      const client = pair[0];
-      const server = pair[1];
-      server.accept();
-      const connId = `ws-${crypto.randomUUID()}`;
-      const socket = server;
-      let conn;
-      try {
-        conn = this.core.connect({ role, token, since, socket, connectionId: connId });
-      } catch (err) {
-        try { server.close(1008, err.code || 'denied'); } catch { /* ignore */ }
-        return this.errorResponse(err);
-      }
-      this.sockets.set(connId, server);
-      server.addEventListener('message', (event) => {
-        const result = this.core.handleMessage(conn, event.data);
-        if (result) this.state.waitUntil?.(this.persist().catch(() => {}));
-      });
-      const cleanup = () => {
-        this.core.disconnect(connId);
-        this.sockets.delete(connId);
-      };
-      server.addEventListener('close', cleanup);
-      server.addEventListener('error', cleanup);
-      return new Response(null, { status: 101, webSocket: client });
-    }
-
-    if (path === '/' || path.endsWith('/health')) {
-      return json({ ok: true, protocol: PROTOCOL_VERSION });
-    }
-    return json({ error: 'not-found' }, 404);
-  }
-
-  errorResponse(err) {
-    if (err instanceof LiveSessionError) {
-      return json({ error: err.code }, err.status);
-    }
-    return json({ error: 'internal-error' }, 500);
+    });
+    return new Response(null, { status: 101, webSocket: pair[0] });
   }
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (url.pathname === '/health') return json({ ok: true, protocol: PROTOCOL_VERSION });
-    const match = url.pathname.match(/^\/session\/([^/]+)\/(create|state|end|ws)$/);
-    if (!match) return json({ error: 'not-found' }, 404);
-    const sessionId = decodeURIComponent(match[1]);
-    if (!sessionId || sessionId.length > 120) return json({ error: 'invalid-session-id' }, 400);
-    if (!env.LIVE_SESSIONS) return json({ error: 'binding-missing' }, 503);
-    const id = env.LIVE_SESSIONS.idFromName(sessionId);
-    const stub = env.LIVE_SESSIONS.get(id);
-    return stub.fetch(request);
-  }
+    const url = new URL(request.url),
+      origin = request.headers.get('Origin') || '';
+    const local = env.LOCAL_TEST === 'yes' && /^http:\/\/127\.0\.0\.1:\d+$/.test(origin);
+    if (url.pathname === '/health')
+      return json({
+        service: 'maig-live-staging',
+        configured: !!(env.MAIG_KEY && env.MAIG_URL && env.LIVE_SESSIONS),
+      });
+    if (!local && !allowed(origin)) return json({ error: 'Origin denied' }, 403);
+    const headers = {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      Vary: 'Origin',
+    };
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    const match = url.pathname.match(/^\/session\/([a-f0-9-]{36})\/(end|ws)$/);
+    if (!match || url.searchParams.has('token')) return json({ error: 'Invalid trip' }, 400);
+    if (!env.MAIG_KEY || !env.MAIG_URL || !env.LIVE_SESSIONS) return json({ error: 'MAIG unavailable' }, 503);
+    const stub = env.LIVE_SESSIONS.get(env.LIVE_SESSIONS.idFromName(match[1]));
+    const response = await stub.fetch(request);
+    if (response.status === 101) return response;
+    return new Response(response.body, {
+      status: response.status,
+      headers: { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    });
+  },
 };

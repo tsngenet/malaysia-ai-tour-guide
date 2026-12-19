@@ -32,7 +32,8 @@ try {
     assert.equal(m.display,'standalone');
     assert.ok(m.name && m.icons?.length,'Manifest lacks name or icons');
   });
-  browser = await chromium.launch({executablePath,args:['--no-sandbox']});
+  browser = await chromium.launch({executablePath,proxy:process.env.MAIG_QA_PROXY?{server:process.env.MAIG_QA_PROXY}:undefined,
+    args:['--no-sandbox',...(process.env.MAIG_QA_CA_SPKI?['--ignore-certificate-errors-spki-list='+process.env.MAIG_QA_CA_SPKI]:[])]});
   context = await browser.newContext({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
   // This phase must not ever generate billable content. Only same-origin
   // synthetic reads and static assets are allowed; browser requests to provider

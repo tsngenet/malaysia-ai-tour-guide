@@ -486,8 +486,8 @@
 
 /* ---------- Phone tuning ---------- */
 @media (max-width: 480px) {
-  .journey-map {
-    height: clamp(300px, 48vh, 460px);
+  .journey-map:not(.journey-map--fullscreen) {
+    height: auto;
     border-radius: 14px;
   }
 
@@ -614,3 +614,5 @@
     transition: none;
   }
 }
+.journey-map:not(.journey-map--fullscreen) .journey-map__canvas{flex:0 0 auto;min-height:240px}
+.journey-map--fullscreen .journey-map__canvas{min-height:140px}

@@ -89,7 +89,7 @@ export function convertExternalJobToDraftTour(externalJob) {
       importedAt: new Date().toISOString()
     },
     availableLanguages: ['en', 'zh', 'ms'],
-    passengerLink: `https://msiatguide.web.app/?tour=${code}`,
+    passengerLink: `https://maig-staging.pages.dev/?tour=${code}`,
     stops
   };
 }

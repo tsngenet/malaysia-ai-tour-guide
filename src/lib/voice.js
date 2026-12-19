@@ -41,15 +41,16 @@ export function createSpeechRecognition(language, { onResult, onError, onEnd } =
   return recognition;
 }
 
-export function speakText(text, language = 'en', { onEnd, rate = 0.95 } = {}) {
+export function speakText(text, language = 'en', { onEnd, onStart, onError, rate = 0.95 } = {}) {
   if (typeof window === 'undefined' || !text) return false;
   if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return false;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = ttsLangFor(language);
   utterance.rate = rate;
+  utterance.onstart = () => onStart?.();
   utterance.onend = () => onEnd?.();
-  utterance.onerror = () => onEnd?.();
+  utterance.onerror = (event) => { onError?.(event); onEnd?.(); };
   window.speechSynthesis.speak(utterance);
   return true;
 }
@@ -82,7 +83,7 @@ export async function fetchServerSpeech(text, language = 'en', signal, { voiceId
     if (!blob.size) return null;
     return {
       url: URL.createObjectURL(blob),
-      provider: res.headers.get('x-voice-provider') || 'elevenlabsofficial',
+      provider: res.headers.get('x-voice-provider') || null,
       cache: res.headers.get('x-narration-cache') || 'miss'
     };
   } catch {

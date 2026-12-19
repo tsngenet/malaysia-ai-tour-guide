@@ -15,7 +15,8 @@
     "preflight:staging": "node scripts/release_preflight.mjs staging",
     "preflight:production": "node scripts/release_preflight.mjs production",
     "audit:all": "npm test && npm run test:unit && npm run test:rules:poi && npm run test:e2e:poi && npm run build",
-    "test:cloudflare:acceptance": "node .qa/cloudflare-acceptance.mjs"
+    "test:cloudflare:acceptance": "node .qa/cloudflare-acceptance.mjs",
+    "test:recorded:browser": "node .qa/recorded-passenger-arrival.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",

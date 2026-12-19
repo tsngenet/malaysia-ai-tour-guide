@@ -20,6 +20,7 @@ import {
   getScheduleWarnings
 } from '../lib/scheduleEngine.js';
 import {
+  client as backend,
   onDriverAuthStateChanged,
   loginDriver,
   registerDriver,
@@ -108,6 +109,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
 
   async function handleDriverLogin(e) {
     if (e) e.preventDefault();
+    if(!backend){setLoginError('Staging sign-in is unavailable while MAIG is being connected.');return;}
     setLoginError('');
     setLoginNotice('');
     if (authMode === 'register' && loginPassword !== confirmPassword) {
@@ -632,7 +634,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span className="driver-status-dot unauth" />
               <span className="driver-session-prompt">
-                Driver sign-in is required to save drafts and publish itineraries.
+                {backend ? 'Driver sign-in is required to save drafts and publish itineraries.' : 'The staging database is not connected yet. Driver sign-in and live departures are unavailable.'}
               </span>
             </div>
             <button

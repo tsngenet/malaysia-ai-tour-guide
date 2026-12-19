@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {onDriverAuthStateChanged,loginDriver,logoutDriver} from '../lib/backend.js';
+import {client as backend,onDriverAuthStateChanged,loginDriver,logoutDriver} from '../lib/backend.js';
 import {validFix} from '../lib/driverRecorder.js';
 import {readPhotoGps} from '../lib/photoExif.js';
 import {readCollector,commitCollector,readCollectorPhoto} from '../lib/personalPlacesDb.js';
@@ -18,7 +18,7 @@ function Glyph({name}){const d={bookmark:'M6 4h12v16l-6-4-6 4z',route:'M5 6a2 2 
 export function DriverWorkspace({onBack,onTours,onCatalogue}){
  const [session,setSession]=useState(undefined),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>onDriverAuthStateChanged(setSession),[]);
- async function signIn(e){e.preventDefault();setBusy(true);setError('');try{await loginDriver(email.trim(),password);setPassword('');}catch{setError('Sign-in failed. Check your account or use the planner registration / reset options.');}finally{setBusy(false)}}
+ async function signIn(e){e.preventDefault();if(!backend){setError('The MAIG staging database is not connected yet.');return;}setBusy(true);setError('');try{await loginDriver(email.trim(),password);setPassword('');}catch{setError('Sign-in failed. Check your account or use the planner registration / reset options.');}finally{setBusy(false)}}
  if(session===undefined)return <div className="collector-login">Checking driver account...</div>;
  if(!session)return <div className="collector-login"><span className="operator-badge">MALAYSIA AI INTERACTIVE GUIDE</span><h1>Driver workspace</h1><p>Sign in to collect private places and journeys.</p><form onSubmit={signIn}><label>Email<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>{error&&<p role="alert">{error}</p>}<button className="btn-primary" disabled={busy}>Sign in</button></form><button className="btn-secondary" onClick={onTours}>Open planner / registration</button><button className="btn-subtle" onClick={onBack}>Passenger home</button></div>;
  return <Collector key={session.uid} session={session} onBack={onBack} onTours={onTours} onCatalogue={onCatalogue}/>;

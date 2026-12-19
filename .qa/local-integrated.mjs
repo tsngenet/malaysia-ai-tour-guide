@@ -209,6 +209,11 @@ try {
   await click(one, 'Unmute auto narration');
   await one.getByTestId('story-audio-source').getByText('Recorded narration').waitFor();
   console.log('PASS private WAV upload, arrival playback');
+  await two.context().setOffline(true);
+  await two.getByText(/showing last synced stop/).waitFor();
+  await two.context().setOffline(false);
+  await two.getByTestId('arrival-banner').waitFor();
+  console.log('PASS passenger offline warning and fresh position after reconnect');
   const editor = driver.locator('.day-editor');
   await editor
     .getByRole('button', { name: /^Extend / })
@@ -238,6 +243,19 @@ try {
     .waitFor();
   await click(driver, 'End trip');
   for (const p of [one, two]) await p.getByText('Trip complete').waitFor();
+  await one.locator('.feedback-card select').first().selectOption('5');
+  await one.locator('.feedback-card textarea[maxlength="3000"]').fill('Local regression');
+  await click(one,'Send feedback');
+  await one.getByText('Thank you. Your feedback has been recorded.').waitFor();
+  await one.reload();
+  await one.getByTestId('recorded-feedback-comment').getByText('Local regression').waitFor();
+  assert.equal(await two.getByTestId('recorded-feedback-comment').count(),0);
+  console.log('PASS private feedback saved, isolated and restored');
+  await driver.goto(origin+'/#/driver');
+  await click(driver,'Settings');
+  await driver.getByRole('heading',{name:'Voice Studio'}).waitFor();
+  await driver.getByText(/Paid voice services are paused/).waitFor();
+  console.log('PASS Voice Studio renders with paid services off');
   assert.deepEqual(errors, []);
   console.log('PASS typed fallback, next stop, trip closed for both passengers');
 } catch (e) {

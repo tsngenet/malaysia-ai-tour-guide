@@ -76,7 +76,7 @@ begin
     if now()>=finished+interval '7 days' then raise exception 'Feedback window closed'; end if;
     if action='feedback' then
       if payload is null or not (payload ? 'stars') or coalesce(payload->>'stars','') !~ '^[1-5]$' or
-        octet_length(payload::text)>64000 or length(payload->>'comment')>2000 or
+        octet_length(payload::text)>64000 or length(payload->>'comment')>3000 or
         (payload ? 'journeyStars' and coalesce(payload->>'journeyStars','') !~ '^[1-5]$') or
         (payload ? 'attractionFeedback' and jsonb_typeof(payload->'attractionFeedback')<>'array')
         then raise exception 'Invalid feedback'; end if;

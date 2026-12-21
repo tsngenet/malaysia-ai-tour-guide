@@ -1,3 +1,4 @@
+import { matchChester, tripMessages } from './lib/chesterPack.js';
 import { recordedDepartureFields, stableRecordedStopId } from './lib/recordedNarration.js';
 import { APPROVED_RECORDED_DEPARTURES } from './data/approvedRecordedDepartures.js';
 import React, { useEffect, useState } from 'react';
@@ -9,13 +10,20 @@ import { serializePublishedTourStops } from './lib/tourSerialization.js';
 import { ATTRACTIONS } from './data/attractions.js';
 import { startDriverLocationPublisher, endLiveWorkerSession, getLiveWsBaseUrl } from './lib/liveVehicle.js';
 
-export function DepartureControl({ tour, uid }) {
+const EMPTY_PACK = [];
+export function DepartureControl({ tour, uid, chester = EMPTY_PACK }) {
   const [pointer, setPointer] = useState(null);
   const [form, setForm] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [qr, setQr] = useState('');
   const [clips, setClips] = useState({});
+  const [attachment, setAttachment] = useState(null);
+  useEffect(() => setAttachment(null), [chester, tour.tourId]);
+  const matches = matchChester(tour.stops, chester);
+  const messages = tripMessages(chester, matches);
+  const count = matches.filter((t, i) => t && !clips[attachmentKey(tour.stops[i])]?.yue).length;
+  const attach = !!count && attachment?.pack === chester && attachment?.id === tour.tourId;
   const [language, setLanguage] = useState('en');
   const [ready, setReady] = useState(false);
   const [plan, setPlan] = useState(null),
@@ -148,23 +156,26 @@ export function DepartureControl({ tour, uid }) {
     const media = {},
       recordedNarration = {};
     let bytes = 0;
+    async function encode(file) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (!['mp3', 'wav', 'm4a', 'webm', 'ogg'].includes(ext) || file.size > 3 * 1024 ** 2 || !file.size)
+        throw Error('Choose an audio file up to 3 MB.');
+      bytes += file.size;
+      if (bytes > 8 * 1024 ** 2) throw Error('Keep the combined recordings under 8 MB per trip.');
+      const name = crypto.randomUUID() + '.' + ext;
+      media[name] = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = () => reject(Error('Unable to read recording.'));
+        reader.readAsDataURL(file);
+      });
+      return '/narration/' + name;
+    }
     for (const [i, stop] of stops.entries()) {
-      const files = clips[attachmentKey(tour.stops[i])] || {};
+      const files = { ...clips[attachmentKey(tour.stops[i])] };
+      if (attach && matches[i]) files.yue ??= matches[i].clip;
       for (const [lang, file] of Object.entries(files)) {
-        if (!file) continue;
-        const ext = file.name.split('.').pop().toLowerCase();
-        if (!['mp3', 'wav', 'm4a', 'webm', 'ogg'].includes(ext) || file.size > 3 * 1024 ** 2 || !file.size)
-          throw Error('Choose an audio file up to 3 MB.');
-        bytes += file.size;
-        if (bytes > 8 * 1024 ** 2) throw Error('Keep the combined recordings under 8 MB per trip.');
-        const name = crypto.randomUUID() + '.' + ext;
-        media[name] = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(',')[1]);
-          reader.onerror = () => reject(Error('Unable to read recording.'));
-          reader.readAsDataURL(file);
-        });
-        (recordedNarration[stop.recordingStopId] ??= {})[lang] = '/narration/' + name;
+        if (file) (recordedNarration[stop.recordingStopId] ??= {})[lang] = await encode(file);
       }
     }
     const fields = recordedDepartureFields(
@@ -176,7 +187,12 @@ export function DepartureControl({ tour, uid }) {
       Object.values(fields.recordedNarration).flatMap(Object.values).length !== Object.keys(media).length
     )
       throw Error('Each recorded stop needs a unique identity. Remove duplicate stops before starting.');
+    const announcements = {};
+    if (attach) {
+      for (const m of messages) announcements[m.name] = { yue: await encode(m.clip) };
+    }
     const route = {
+      ...(attach ? { announcements, welcomeStopId: stops[0].recordingStopId } : {}),
       title: tour.title?.en || 'Your journey',
       stops,
       ...fields,
@@ -184,6 +200,7 @@ export function DepartureControl({ tour, uid }) {
     };
     setPointer(await driverTrip('start', null, { route, form: url, clips: media }));
     setClips({});
+    setAttachment(null);
   }
   function attachmentKey(stop) {
     return JSON.stringify([
@@ -252,6 +269,23 @@ export function DepartureControl({ tour, uid }) {
             Start with the stops above. Keep the planner open to share your GPS. Only share the live QR with
             your passengers.
           </p>
+          {!!chester.length &&
+            (count ? (
+              <label className="kl-attach">
+                <input
+                  type="checkbox"
+                  checked={attach}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setAttachment(e.target.checked ? { pack: chester, id: tour.tourId } : null);
+                    if (e.target.checked) setLanguage('yue');
+                  }}
+                />
+                Attach Chester · {count} Cantonese arrivals and {messages.length} trip messages
+              </label>
+            ) : (
+              <p>No available Chester matches. Manual recordings take priority.</p>
+            ))}
           <details>
             <summary>Arrival recordings (optional)</summary>
             <p>
@@ -287,6 +321,9 @@ export function DepartureControl({ tour, uid }) {
                       setClips((prev) => ({ ...prev, [key]: { ...prev[key], [language]: f } }));
                     }}
                   />
+                  {attach && language === 'yue' && !file && matches[i] && (
+                    <small>Chester · {matches[i].name}</small>
+                  )}
                   {file && <small>Selected · {file.name}</small>}
                 </label>
               );

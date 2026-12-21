@@ -30,9 +30,11 @@ import {
   publishTourSnapshot
 } from '../lib/backend.js';
 
+import { ChesterPack } from './ChesterPack.jsx';
 import {DepartureControl} from '../DepartureControl.jsx';
 
 export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onOpenMap, onOpenDriver }) {
+  const [chester,setChester] = useState([]);
   const [poiPicks, setPoiPicks] = useState(() => getPicks());
   // Load initial tour draft
   const [activeTour, setActiveTour] = useState(() => TOURS[DEFAULT_TOUR_ID]);
@@ -162,6 +164,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
   }
 
   function resetWorkspace() {
+    setChester([]);
     setCollectorDraft(null);
     setShowRecorder(false);
     setPoster(null);
@@ -427,10 +430,12 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       title: tpl.title,
       startTime: tpl.defaultStartTime || '08:30',
       destination: tpl.destination,
-      availableLanguages: ['en', 'zh', 'ms'],
+      availableLanguages: tpl.availableLanguages || ['en', 'zh', 'ms'],
       publicationStatus: 'draft'
     };
     setActiveTour(updatedDraft);
+    setPublishedSnapshot(null);
+    setSelectedLanguages(updatedDraft.availableLanguages);
     setTitleEn(tpl.title.en);
     setStartTime(tpl.defaultStartTime || '08:30');
     setStops(tpl.stops.map((s, idx) => ({
@@ -652,6 +657,11 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
         )}
       </div>
 
+      <ChesterPack key={driverSession?.uid || 'local'} tracks={chester} stops={stops} onChange={setChester}
+        loadRoute={() => {
+          if (window.confirm('Replace the unsaved itinerary with the ten Kuala Lumpur stops? Saved drafts will stay intact.'))
+            handleLoadTemplate('kl-chester');
+        }} />
       {saveMessage && (
         <div className="alert-success-banner" role="status" aria-live="polite" data-testid="save-message">
           {saveMessage}
@@ -715,7 +725,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
         <div className="form-group">
           <label className="form-label">Passenger Audio Narration Languages</label>
           <div className="language-pills-row">
-            {SUPPORTED_LANGUAGES.map((lang) => {
+            {[...SUPPORTED_LANGUAGES,{code:'yue',label:'Cantonese',flag:''}].map((lang) => {
               const active = selectedLanguages.includes(lang.code);
               return (
                 <button
@@ -1213,7 +1223,7 @@ export function OperatorTourBuilder({ onClose, onSwitchToReview, onOpenTour, onO
       )}
 
       {/* QR & Published Snapshot Modal */}
-      <DepartureControl key={driverSession?.uid} tour={{...activeTour,stops,startTime,title:{...activeTour.title,en:titleEn}}} uid={driverSession?.uid}/>
+      <DepartureControl key={driverSession?.uid} chester={chester} tour={{...activeTour,stops,startTime,title:{...activeTour.title,en:titleEn}}} uid={driverSession?.uid}/>
       {showQrModal && (
         <div className="modal-backdrop" onClick={() => setShowQrModal(false)}>
           <div className="modal-card qr-card" onClick={(e) => e.stopPropagation()}>

@@ -7,6 +7,25 @@
 
 export const ROUTE_TEMPLATES = [
   {
+    templateId: 'kl-chester',
+    title: { en: 'Kuala Lumpur • Chester in Cantonese' },
+    destination: 'Kuala Lumpur', estimatedDurationHours: 8, totalDays: 1,
+    defaultStartTime: '08:30', availableLanguages: ['en','yue'],
+    // Reference points for arrival only. See docs/KL-CHESTER.md for sources.
+    stops: [
+      {stopId:'kl-batu',attractionId:'batu-caves',durationMinutes:90,triggerRadiusMeters:250},
+      {stopId:'kl-palace',isCustom:true,title:{en:'Istana Negara'},coordinates:{lat:3.15955,lng:101.66822},durationMinutes:15,triggerRadiusMeters:160},
+      {stopId:'kl-mosque',isCustom:true,title:{en:'Masjid Negara'},coordinates:{lat:3.1425,lng:101.69222},durationMinutes:30,triggerRadiusMeters:130},
+      {stopId:'kl-rail',isCustom:true,title:{en:'Old Railway Station'},coordinates:{lat:3.13944,lng:101.69333},durationMinutes:15,triggerRadiusMeters:120},
+      {stopId:'kl-petaling',isCustom:true,title:{en:'Petaling Street'},coordinates:{lat:3.145138,lng:101.69743},durationMinutes:45,triggerRadiusMeters:150},
+      {stopId:'kl-kwai',isCustom:true,title:{en:'Kwai Chai Hong'},coordinates:{lat:3.1416,lng:101.69768},durationMinutes:20,triggerRadiusMeters:100},
+      {stopId:'kl-merdeka',attractionId:'merdeka-square',durationMinutes:20,triggerRadiusMeters:30},
+      {stopId:'kl-samad',isCustom:true,title:{en:'Sultan Abdul Samad Building'},coordinates:{lat:3.148592,lng:101.694406},durationMinutes:15,triggerRadiusMeters:30},
+      {stopId:'kl-tower',isCustom:true,title:{en:'Menara Kuala Lumpur'},coordinates:{lat:3.152815,lng:101.703651},durationMinutes:45,triggerRadiusMeters:130},
+      {stopId:'kl-twins',attractionId:'petronas-twin-towers',durationMinutes:45,triggerRadiusMeters:150}
+    ]
+  },
+  {
   "templateId": "tpl-ipoh-driver-pilot",
   "title": {
     "en": "Ipoh Hidden Gems - Driver Pilot",

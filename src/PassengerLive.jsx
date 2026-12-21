@@ -8,7 +8,7 @@ import {
   JOURNEY_STATUS,
   ARRIVAL_EXIT_MARGIN_METRES
 } from './lib/journeyEngine.js';
-import { RECORDED_ONLY, recordedNarrationClip } from './lib/recordedNarration.js';
+import { RECORDED_ONLY, recordedNarrationClip, tripMessageClips } from './lib/recordedNarration.js';
 import {memberTrip} from './lib/backend.js';
 import { subscribeDriverVehicle } from './lib/liveVehicle.js';
 import { distanceMetersBetween, estimateEtaSeconds, formatEta, LIVE_STALE_MS, vehicleFreshness } from './lib/mapModel.js';
@@ -282,6 +282,8 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   const recordedOnly = route.narrationMode === RECORDED_ONLY;
   const [recordingPlay, recordingMissing, recordingFailed, recordingLabel] = RECORDING_COPY[lang] || RECORDING_COPY.en;
   const selectedClip = recordedNarrationClip(route, stop, lang);
+  const messages = tripMessageClips(route,lang);
+  const [message,setMessage] = useState(null);
   const selectedRecordingRef = useRef(null);
   selectedRecordingRef.current = selectedClip?.key || null;
   const askIndex = askTargetIndex != null && askTargetIndex < stopCount ? askTargetIndex : effectiveIndex;
@@ -447,7 +449,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     if (recordedOnly) stopStoryAudio();
     // A pending gesture or stale media event cannot cross stop/language/asset changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recordedOnly, selectedClip?.key]);
+  }, [recordedOnly, selectedClip?.key, effectiveIndex]);
 
   arrivedStopRef.current = progress.currentStatus === JOURNEY_STATUS.HERE ? progress.currentStop?.stopId : null;
 
@@ -574,6 +576,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
 
   function stopStoryAudio() {
     narrationRunRef.current += 1;
+    setMessage(null);
     stopSpeaking();
     if (storyAudioRef.current) {
       try { storyAudioRef.current.pause(); } catch { /* ignore */ }
@@ -592,11 +595,12 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   }
 
   async function playRecordedStory(clip, { automatic = false, targetId = stopId } = {}) {
-    if (!clip || selectedRecordingRef.current !== clip.key) return;
+    if (!clip || (clip.name ? !messages.some(m=>m.key===clip.key) : selectedRecordingRef.current !== clip.key)) return;
     stopAnswerAudio();
     stopStoryAudio();
     const run = narrationRunRef.current;
-    const current = () => run === narrationRunRef.current && selectedRecordingRef.current === clip.key;
+    const current = () => run === narrationRunRef.current && (clip.name || selectedRecordingRef.current === clip.key);
+    if (clip.name) setMessage(clip.name);
     let path=clip.path;
     if(route.privateAudio){
       try {
@@ -607,12 +611,13 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
         const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
         const mime={mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',webm:'audio/webm'};
         storyAudioUrlRef.current=path=URL.createObjectURL(new Blob([bytes],{type:mime[filename.split('.').pop()]}));
-      }catch{if(current())setRecordingUnavailable(true);return;}
+      }catch{if(current()){setMessage(null);setRecordingUnavailable(true);}return;}
     }
     const audio = new Audio(path);
     storyAudioRef.current = audio;
     const finished = () => {
       if (!current()) return;
+      setMessage(null);
       setSpeakingStop(false);
       setPaused(false);
     };
@@ -625,8 +630,10 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     };
     audio.onplaying = () => {
       if (!current()) return;
-      spokenRef.current.add(clip.key);
-      try{sessionStorage.setItem('maig-played-'+sid+'-'+clip.key,'yes');}catch{}
+      if (!clip.name) {
+        spokenRef.current.add(clip.key);
+        try{sessionStorage.setItem('maig-played-'+sid+'-'+clip.key,'yes');}catch{}
+      }
       retryStoryRef.current = null;
       setStoryNeedsTap(false);
       setRecordingUnavailable(false);
@@ -640,7 +647,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
       audio.play().catch((error) => {
         if (!current()) return;
         if (error?.name !== 'NotAllowedError') { fail(); return; }
-        retryStoryRef.current = { targetId, key: clip.key, callback: () => play(true) };
+        retryStoryRef.current = { targetId, key: clip.key, callback: () => {setMessage(clip.name || null); play(true);} };
         setStoryNeedsTap(true);
         finished();
       });
@@ -734,6 +741,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   }
 
   function toggleStopSpeak() {
+    if (message) { speakCurrentStory(); return; }
     if (speakingStop && !paused) {
       if (storyAudioRef.current) storyAudioRef.current.pause();
       else window.speechSynthesis?.pause();
@@ -764,7 +772,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
 
   function replayNarration() {
     const pending = retryStoryRef.current;
-    if (pending?.targetId === stopId && (!recordedOnly || pending.key === selectedClip?.key)) {
+    if (pending?.targetId === stopId && (!recordedOnly || pending.key === selectedClip?.key || messages.some(m=>m.key===pending.key))) {
       pending.callback();
       return;
     }
@@ -982,10 +990,17 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
           </p>
         )}
 
+        {messages.length > 0 && <div className="action-row" aria-label="Cantonese trip messages" role="group">
+          {messages.map(clip=><button type="button" className="secondary-btn" key={clip.key}
+            aria-pressed={message === clip.name}
+            onClick={()=>message === clip.name ? stopStoryAudio() : playRecordedStory(clip)}>
+            {message === clip.name ? 'Stop · ' : '▶ '}{clip.name}
+          </button>)}
+        </div>}
         <div className="action-row">
           {(recordedOnly ? selectedClip : stopStory) && (
             <button type="button" onClick={toggleStopSpeak}>
-              {speakingStop
+              {speakingStop && !message
                 ? paused
                   ? copy.resumeAudio
                   : copy.pauseAudio

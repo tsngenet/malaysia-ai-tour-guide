@@ -51,3 +51,13 @@ export function recordedNarrationClip(route, stop, language) {
   const path = readOwn(safeClips(readOwn(route.recordedNarration, id)), language);
   return path ? { stopId: id, path, language, key: JSON.stringify([id, language, path]) } : null;
 }
+
+// Messages are private, manually requested and independent of arrival history.
+export function tripMessageClips(route, language) {
+  if (route?.narrationMode !== RECORDED_ONLY || !route.privateAudio || language !== 'yue') return [];
+  return ['Welcome','Lunch','Farewell'].flatMap(name => {
+    if (name === 'Welcome' && (!route.welcomeStopId || route.welcomeStopId !== stableRecordedStopId(route.stops?.[0]))) return [];
+    const path = safeClips(readOwn(route.announcements,name))[language];
+    return path ? [{name,language,path,key:JSON.stringify(['message',name,language,path])}] : [];
+  });
+}

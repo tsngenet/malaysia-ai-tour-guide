@@ -62,6 +62,12 @@ try {
     MAIG_TEST_WORKER,
     MINIFLARE_MODULE: createRequire(import.meta.url).resolve('miniflare'),
   });
+  const tones = join(dir,'tones');
+  run(process.execPath, ['.qa/chester-build.mjs'], { MAIG_TEST_DIST: tones });
+  run(process.execPath, ['.qa/local-integrated.mjs'], {
+    CHROME_PATH, MAIG_TEST_WORKER, MAIG_TEST_DIST: tones, MAIG_TEST_TONES: 'yes',
+    MINIFLARE_MODULE: createRequire(import.meta.url).resolve('miniflare'),
+  });
   inspect();
   console.log(
     'PASS MAIG Pages build checks. Live Supabase, provider and physical phone acceptance are separate.',

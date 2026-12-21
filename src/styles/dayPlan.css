@@ -22,3 +22,11 @@
 .departure-panel select,.departure-panel input{box-sizing:border-box;max-width:100%;min-width:0;width:100%;padding:10px;min-height:44px;border:1px solid #ddd4ca;border-radius:9px;background:white;font-size:16px}
 .departure-panel a{color:#9d142b}
 .departure-panel [role=alert]{color:#ae1231}
+.kl-pack{margin:14px 0;padding:15px 18px;background:#fff;border:1px solid #e8e3de;border-radius:16px;color:#292622;text-align:left;font:400 15px/1.45 system-ui;overflow-wrap:anywhere}
+.kl-pack summary{cursor:pointer;color:#95152d;font-weight:650;padding:5px 0}
+.kl-pack input,.kl-pack select,.kl-pack audio{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:10px 0;min-height:44px}
+.kl-pack select{padding:8px;background:#fff;color:inherit;font-size:16px;border:1px solid #ddd4ca;border-radius:10px}
+.kl-pack p{margin:10px 0}
+.kl-pack [role=alert]{color:#ae1231}
+.departure-panel .kl-attach{display:flex;align-items:center;gap:10px}
+.departure-panel .kl-attach input{width:20px;min-width:20px;min-height:20px;accent-color:#95152d}

@@ -108,6 +108,10 @@ async function page(isDriver = false) {
       ? { permissions: ['geolocation'], geolocation: { latitude: 3.1578, longitude: 101.7119, accuracy: 5 } }
       : {}),
   });
+  await ctx.routeWebSocket('**/*', ws => {
+    if (new URL(ws.url()).origin === 'ws://127.0.0.1:8789') ws.connectToServer();
+    else {errors.push('non-local socket'); ws.close();}
+  });
   await ctx.route('**/*', async (route) => {
     const r = route.request(),
       u = new URL(r.url());
@@ -163,101 +167,107 @@ try {
   await driver.getByTestId('login-password-input').fill('local-only-pass');
   await driver.getByTestId('login-submit-btn').click();
   await driver.getByTestId('driver-logout-btn').waitFor();
-  await driver.getByTestId('btn-save-draft').click();
-  await driver.getByText(/saved to secure cloud/).waitFor();
-  await driver.getByTestId('btn-publish-tour').click();
-  await driver.getByTestId('passenger-qr-image').waitFor();
-  await click(driver, 'Done');
-  console.log('PASS driver sign-in, save and publish');
-  await driver.locator('#passenger-departure summary').click();
-  const audio = Buffer.alloc(64044);
-  audio.write('RIFF');
-  audio.writeUInt32LE(audio.length - 8, 4);
-  audio.write('WAVEfmt ', 8);
-  audio.writeUInt32LE(16, 16);
-  audio.writeUInt16LE(1, 20);
-  audio.writeUInt16LE(1, 22);
-  audio.writeUInt32LE(16000, 24);
-  audio.writeUInt32LE(32000, 28);
-  audio.writeUInt16LE(2, 32);
-  audio.writeUInt16LE(16, 34);
-  audio.write('data', 36);
-  audio.writeUInt32LE(audio.length - 44, 40);
-  for (let i = 44; i < audio.length; i += 2) audio.writeInt16LE(Math.round(1000 * Math.sin(i / 9)), i);
-  await driver
-    .locator('#passenger-departure input[type=file]')
-    .first()
-    .setInputFiles({ name: 'local.wav', mimeType: 'audio/wav', buffer: audio });
-  await click(driver, 'Start passenger trip');
-  await driver.getByText('Connected to live plan.').waitFor();
-  const pixels = await driver.locator('#passenger-departure img').evaluate((img) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = img.naturalWidth;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    return { size: c.width, data: [...ctx.getImageData(0, 0, c.width, c.height).data] };
-  });
-  const link = jsQR(new Uint8ClampedArray(pixels.data), pixels.size, pixels.size).data;
-  assert.equal(link, await driver.getByText('Open passenger invitation').getAttribute('href'));
-  await Promise.all([one, two].map((p) => p.goto(link)));
-  for (const p of [one, two]) {
-    await p.getByTestId('arrival-banner').waitFor();
-    await p.locator('.leaflet-container').first().waitFor();
-    await fits(p);
+  if (process.env.MAIG_TEST_TONES === 'yes') {
+    const {testChester} = await import('./chester.mjs');
+    await testChester({driver,one,two,click,fits,db,origin,errors});
+  } else await standardChecks();
+  async function standardChecks(){
+    await driver.getByTestId('btn-save-draft').click();
+    await driver.getByText(/saved to secure cloud/).waitFor();
+    await driver.getByTestId('btn-publish-tour').click();
+    await driver.getByTestId('passenger-qr-image').waitFor();
+    await click(driver, 'Done');
+    console.log('PASS driver sign-in, save and publish');
+    await driver.locator('#passenger-departure summary').click();
+    const audio = Buffer.alloc(64044);
+    audio.write('RIFF');
+    audio.writeUInt32LE(audio.length - 8, 4);
+    audio.write('WAVEfmt ', 8);
+    audio.writeUInt32LE(16, 16);
+    audio.writeUInt16LE(1, 20);
+    audio.writeUInt16LE(1, 22);
+    audio.writeUInt32LE(16000, 24);
+    audio.writeUInt32LE(32000, 28);
+    audio.writeUInt16LE(2, 32);
+    audio.writeUInt16LE(16, 34);
+    audio.write('data', 36);
+    audio.writeUInt32LE(audio.length - 44, 40);
+    for (let i = 44; i < audio.length; i += 2) audio.writeInt16LE(Math.round(1000 * Math.sin(i / 9)), i);
+    await driver
+      .locator('#passenger-departure input[type=file]')
+      .first()
+      .setInputFiles({ name: 'local.wav', mimeType: 'audio/wav', buffer: audio });
+    await click(driver, 'Start passenger trip');
+    await driver.getByText('Connected to live plan.').waitFor();
+    const pixels = await driver.locator('#passenger-departure img').evaluate((img) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = img.naturalWidth;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      return { size: c.width, data: [...ctx.getImageData(0, 0, c.width, c.height).data] };
+    });
+    const link = jsQR(new Uint8ClampedArray(pixels.data), pixels.size, pixels.size).data;
+    assert.equal(link, await driver.getByText('Open passenger invitation').getAttribute('href'));
+    await Promise.all([one, two].map((p) => p.goto(link)));
+    for (const p of [one, two]) {
+      await p.getByTestId('arrival-banner').waitFor();
+      await p.locator('.leaflet-container').first().waitFor();
+      await fits(p);
+    }
+    console.log('PASS actual QR pixels, two browser memberships, driver GPS via Durable Object and arrival');
+    await click(one, 'Unmute auto narration');
+    await one.getByTestId('story-audio-source').getByText('Recorded narration').waitFor();
+    console.log('PASS private WAV upload, arrival playback');
+    await two.context().setOffline(true);
+    await two.getByText(/showing last synced stop/).waitFor();
+    await two.context().setOffline(false);
+    await two.getByTestId('arrival-banner').waitFor();
+    console.log('PASS passenger offline warning and fresh position after reconnect');
+    const editor = driver.locator('.day-editor');
+    await editor
+      .getByRole('button', { name: /^Extend / })
+      .first()
+      .click();
+    const minutes = await editor.locator('output').first().innerText();
+    await click(driver, 'Share changes');
+    for (const p of [one, two]) await p.locator('.day-weather').getByText(new RegExp(minutes)).waitFor();
+    await editor
+      .getByRole('button', { name: /^Move .* later$/ })
+      .first()
+      .click();
+    await click(driver, 'Share changes');
+    for (const p of [one, two]) await p.locator('.stop-panel h1').getByText('Batu Caves').waitFor();
+    await one.getByTestId('recorded-narration-text-only').waitFor();
+    await two.reload();
+    await two.locator('.stop-panel h1').getByText('Batu Caves').waitFor();
+    console.log('PASS duration, reorder, text fallback, reconnect and plan recovery');
+    await one.locator('#ask-guide-input').fill('What can I see?');
+    await click(one, 'Ask');
+    await one.getByTestId('ask-guide-answer').waitFor();
+    await click(driver, 'Next stop');
+    await two
+      .locator('.trip-meta')
+      .getByText(/Stop 2 of/)
+      .first()
+      .waitFor();
+    await click(driver, 'End trip');
+    for (const p of [one, two]) await p.getByText('Trip complete').waitFor();
+    await one.locator('.feedback-card select').first().selectOption('5');
+    await one.locator('.feedback-card textarea[maxlength="3000"]').fill('Local regression');
+    await click(one, 'Send feedback');
+    await one.getByText('Thank you. Your feedback has been recorded.').waitFor();
+    await one.reload();
+    await one.getByTestId('recorded-feedback-comment').getByText('Local regression').waitFor();
+    assert.equal(await two.getByTestId('recorded-feedback-comment').count(), 0);
+    console.log('PASS private feedback saved, isolated and restored');
+    await driver.goto(origin + '/#/driver');
+    await click(driver, 'Settings');
+    await driver.getByRole('heading', { name: 'Voice Studio' }).waitFor();
+    await driver.getByText(/Paid voice services are paused/).waitFor();
+    console.log('PASS Voice Studio renders with paid services off');
+    assert.deepEqual(errors, []);
+    console.log('PASS typed fallback, next stop, trip closed for both passengers');
   }
-  console.log('PASS actual QR pixels, two browser memberships, driver GPS via Durable Object and arrival');
-  await click(one, 'Unmute auto narration');
-  await one.getByTestId('story-audio-source').getByText('Recorded narration').waitFor();
-  console.log('PASS private WAV upload, arrival playback');
-  await two.context().setOffline(true);
-  await two.getByText(/showing last synced stop/).waitFor();
-  await two.context().setOffline(false);
-  await two.getByTestId('arrival-banner').waitFor();
-  console.log('PASS passenger offline warning and fresh position after reconnect');
-  const editor = driver.locator('.day-editor');
-  await editor
-    .getByRole('button', { name: /^Extend / })
-    .first()
-    .click();
-  const minutes = await editor.locator('output').first().innerText();
-  await click(driver, 'Share changes');
-  for (const p of [one, two]) await p.locator('.day-weather').getByText(new RegExp(minutes)).waitFor();
-  await editor
-    .getByRole('button', { name: /^Move .* later$/ })
-    .first()
-    .click();
-  await click(driver, 'Share changes');
-  for (const p of [one, two]) await p.locator('.stop-panel h1').getByText('Batu Caves').waitFor();
-  await one.getByTestId('recorded-narration-text-only').waitFor();
-  await two.reload();
-  await two.locator('.stop-panel h1').getByText('Batu Caves').waitFor();
-  console.log('PASS duration, reorder, text fallback, reconnect and plan recovery');
-  await one.locator('#ask-guide-input').fill('What can I see?');
-  await click(one, 'Ask');
-  await one.getByTestId('ask-guide-answer').waitFor();
-  await click(driver, 'Next stop');
-  await two
-    .locator('.trip-meta')
-    .getByText(/Stop 2 of/)
-    .first()
-    .waitFor();
-  await click(driver, 'End trip');
-  for (const p of [one, two]) await p.getByText('Trip complete').waitFor();
-  await one.locator('.feedback-card select').first().selectOption('5');
-  await one.locator('.feedback-card textarea[maxlength="3000"]').fill('Local regression');
-  await click(one, 'Send feedback');
-  await one.getByText('Thank you. Your feedback has been recorded.').waitFor();
-  await one.reload();
-  await one.getByTestId('recorded-feedback-comment').getByText('Local regression').waitFor();
-  assert.equal(await two.getByTestId('recorded-feedback-comment').count(), 0);
-  console.log('PASS private feedback saved, isolated and restored');
-  await driver.goto(origin + '/#/driver');
-  await click(driver, 'Settings');
-  await driver.getByRole('heading', { name: 'Voice Studio' }).waitFor();
-  await driver.getByText(/Paid voice services are paused/).waitFor();
-  console.log('PASS Voice Studio renders with paid services off');
-  assert.deepEqual(errors, []);
-  console.log('PASS typed fallback, next stop, trip closed for both passengers');
 } catch (e) {
   for (const p of [driver, one, two]) console.log((await p.locator('body').innerText()).slice(-580));
   throw e;

@@ -75,6 +75,10 @@ try {
     const requests = [], errors = [];
     await ctx.route('**/*', (r) => {
       const url = r.request().url();
+      if (new URL(url).hostname === 'tile.openstreetmap.org') {
+        if (new URL(url).searchParams.has('fail')) return r.abort();
+        return r.fulfill({contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'});
+      }
       if (!url.startsWith(origin + '/')) return r.abort();
       requests.push({ path: new URL(url).pathname, method: r.request().method() });
       if (new URL(url).pathname === '/api/speak') return r.abort();
@@ -132,6 +136,30 @@ try {
     return { ctx, page, driver, expectPlay, assertQuiet, requests };
   }
   const s = await scenario([A, B]);
+  // Reproduce partial tile loss in the real mobile Leaflet map, using only synthetic images.
+  const notice = s.page.getByTestId('passenger-map-offline-notice');
+  await s.page.waitForFunction(() => document.querySelectorAll('img.leaflet-tile-loaded').length >= 3);
+  const changeTile = (index, query) => s.page.evaluate(async ({index,query}) => {
+    const tiles = window.__recordedFixture.tiles ||= [...document.querySelectorAll('img.leaflet-tile-loaded')];
+    const tile = tiles[index];
+    if (!tile.isConnected) throw Error('Map changed during tile test');
+    const event = await new Promise(resolve => {
+      tile.onload = tile.onerror = e => resolve(e.type);
+      tile.src = tile.src.split('?')[0] + '?' + query;
+    });
+    await new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return event;
+  }, {index,query});
+  assert.equal(await changeTile(0,'fail=first'), 'error');
+  await notice.waitFor({timeout:4000});
+  assert.equal(await changeTile(1,'ok'), 'load');
+  assert.ok(await notice.isVisible(), 'a healthy tile cannot conceal the missing tile');
+  assert.equal(await changeTile(2,'fail=second'), 'error');
+  assert.equal(await changeTile(0,'recovered'), 'load');
+  assert.ok(await notice.isVisible(), 'the second tile is still missing');
+  assert.equal(await changeTile(2,'recovered'), 'load');
+  await notice.waitFor({state:'hidden',timeout:4000});
+  console.log('PASS: mobile map notice tracks two failed tiles until both recover');
   await s.driver(A.coordinates);
   await s.page.getByTestId('arrival-banner').getByText(/QA stop A/).waitFor();
   await s.expectPlay(1);

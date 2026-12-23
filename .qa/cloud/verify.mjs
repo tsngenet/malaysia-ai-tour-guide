@@ -24,13 +24,25 @@ try {
   ]);
   run('npm', ['test']);
   assert.ok(readdirSync('dist/assets').some((p) => p.startsWith('VoiceStudio-')));
+  // Supabase JS checks this exact prefix in its fetch helper. Exempt only the
+  // literal comparison. Never print bundle contents in a failed assertion.
+  const unsafeBundle = (js) =>
+    /localtest\.supabase\.co|__recordedFixture|firestore\.googleapis\.com|sb_secret_|sb_publishable_loopback/.test(
+      js.replace(/\.startsWith\((["'])sb_secret_\1\)/g, ''),
+    );
+  for (const quote of ['"', "'"]) {
+    const comparison = 'key.startsWith(' + quote + 'sb_secret_' + quote + ')';
+    assert.equal(unsafeBundle(comparison), false);
+    assert.equal(unsafeBundle(comparison.replace('sb_secret_', 'sb_secret_example')), true);
+    assert.equal(unsafeBundle(comparison + ';const other="sb_secret_example"'), true);
+  }
+  for (const marker of ['localtest.supabase.co', '__recordedFixture', 'firestore.googleapis.com', 'sb_publishable_loopback', 'sb_secret_']) {
+    assert.equal(unsafeBundle(marker), true);
+  }
   const inspect = () => {
     for (const name of readdirSync('dist/assets').filter((n) => n.endsWith('.js'))) {
       const js = readFileSync('dist/assets/' + name, 'utf8');
-      assert.doesNotMatch(
-        js,
-        /localtest\.supabase\.co|__recordedFixture|firestore\.googleapis\.com|sb_secret_|sb_publishable_loopback/,
-      );
+      assert.equal(unsafeBundle(js), false, 'Forbidden fixture or key in ' + name);
     }
   };
   inspect();

@@ -14,7 +14,7 @@ export async function onRequestGet({request, waitUntil}, now = Date.now(), get =
     if (hit) rows = await hit.json();
     else {
       const response = await get('https://api.data.gov.my/weather/forecast/?filter='+day+'@date&limit=1000',
-        { signal: AbortSignal.timeout(6500), redirect:'error' });
+        { signal: AbortSignal.timeout(6500), redirect:'manual' });
       if (!response.ok) return fail(503);
       rows = await response.json();
       if (!Array.isArray(rows) || !rows.some(r=>r?.date===day)) return fail(503);

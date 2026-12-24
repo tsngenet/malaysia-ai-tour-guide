@@ -57,7 +57,7 @@ export async function fetchModelCatalogue(config, env = {}, { fetchImpl = fetch 
     const resp = await fetchImpl(endpoint, {
       method: 'GET',
       headers: { Authorization: `Bearer ${config.customKey}`, Accept: 'application/json' },
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(Math.min(config.timeoutMs || 6000, 6000))
     });
     if (!resp.ok) {

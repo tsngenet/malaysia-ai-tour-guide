@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { collection, getDocs, limit, orderBy, query, startAfter } from 'firebase/firestore';
-import { auth, db } from './lib/firebase.js';
-
+import {client,rpc} from './lib/backend.js';
 export function AgencyInbox() {
   const [rows, setRows] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -11,20 +9,12 @@ export function AgencyInbox() {
   async function load(after) {
     setBusy(true);
     try {
-      await auth.authStateReady();
-      const claims = await auth.currentUser?.getIdTokenResult();
-      if (!claims?.claims.agencyId || claims.claims.agencyReviewer !== true) {
-        throw Error('Sign in with your agency reviewer account.');
-      }
-      const constraints = [orderBy('submitted', 'desc')];
-      if (after) constraints.push(startAfter(after));
-      constraints.push(limit(25));
-      const page = await getDocs(
-        query(collection(db, 'agencyFeedback', claims.claims.agencyId, 'responses'), ...constraints)
-      );
-      setRows((prev) => [...(after ? prev : []), ...page.docs.map((d) => ({ id: d.id, ...d.data() }))]);
-      setCursor(page.size === 25 ? page.docs.at(-1) : null);
-      if (!after && page.empty) setMessage('No passenger feedback yet.');
+      const claims=(await client.auth.getUser()).data.user?.app_metadata;
+      if(!claims?.agencyId||claims.agencyReviewer!==true) throw Error('Sign in with your agency reviewer account.');
+      const page=await rpc('maig_feedback',{page_offset:after||0});
+      setRows(prev=>[...(after?prev:[]),...page]);
+      setCursor(page.length===25?(after||0)+25:null);
+      if(!after&&!page.length)setMessage('No passenger feedback yet.');
     } catch (e) {
       setMessage(e.message);
     } finally {

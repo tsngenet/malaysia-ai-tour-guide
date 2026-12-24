@@ -41,6 +41,48 @@ test('MAIG foundation SQL applies; draft/profile ownership and anonymous write d
     assert.equal((await db.query("select tour_id,code,payload from maig_tour_published")).rows.length,1);
     await assert.rejects(db.query("select driver_uid from maig_tour_published"));
     await assert.rejects(db.query("select * from maig_tour_drafts"));
+    for (const table of ['maig_trips','maig_clips','maig_members']) {
+      await assert.rejects(db.query('select * from '+table));
+    }
+    const scalar=async(sql,params=[])=>(await db.query('select '+sql+' as result',params)).rows[0].result;
+    await become(a);
+    const start=()=>scalar("maig_driver('start',null,$1)",[JSON.stringify({
+      route:{stops:[{title:'First',durationMinutes:35},{title:'Second',durationMinutes:30}]},
+      clips:{'take.wav':'VEVTVA=='}
+    })]);
+    const {sessionId:sid,invite}=await start();
+    await assert.rejects(start());
+    await become(b);
+    await assert.rejects(scalar("maig_driver('end',$1)",[sid]));
+    await assert.rejects(scalar("maig_driver('verify',$1)",[sid]));
+    assert.equal(await scalar("maig_driver('active')"),null);
+    await db.exec('reset role; set role anon');
+    await assert.rejects(scalar("maig_driver('start')"));
+    await assert.rejects(scalar("maig_join(gen_random_uuid())"));
+    const join=()=>scalar('maig_join($1)',[invite]);
+    const one=await join(),two=await join();
+    assert.notEqual(one.secret,two.secret);
+    const read=(secret,action='read',payload={})=>scalar('maig_member($1,$2,$3,$4)',[sid,secret,action,JSON.stringify(payload)]);
+    await assert.rejects(read(invite));
+    assert.equal((await read(one.secret)).route.stops.length,2);
+    assert.equal(await read(two.secret,'clip',{filename:'take.wav'}),'VEVTVA==');
+    await assert.rejects(read(one.secret,'feedback',{stars:5}));
+    await become(a);
+    await scalar("maig_driver('end',$1)",[sid]);
+    await db.exec('reset role; set role anon');
+    await assert.rejects(join());
+    await assert.rejects(read(one.secret,'clip',{filename:'take.wav'}));
+    assert.equal((await read(one.secret)).route,undefined);
+    await assert.rejects(read(one.secret,'feedback',{stars:8}));
+    assert.equal((await read(one.secret,'feedback',{stars:4,comment:'Original'})).response.comment,'Original');
+    await assert.rejects(read(one.secret,'feedback',{stars:5}));
+    assert.equal((await read(two.secret)).response,null);
+    await become(b);
+    assert.equal((await db.query('select * from maig_feedback()')).rows.length,0);
+    await become(a);
+    const another=await start();
+    await db.exec("reset role; update maig_trips set expires=now()-interval '1 day' where ended is null; set role anon");
+    await assert.rejects(scalar('maig_join($1)',[another.invite]));
   } finally { await db.close(); }
 });
 

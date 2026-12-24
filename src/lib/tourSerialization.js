@@ -45,7 +45,7 @@ export function serializeTourStops(stops = []) {
 /** Private planning metadata must not appear in passenger snapshots. */
 // Public stop payload must conform to the existing Firebase publication rules.
 // Draft-only metadata is deliberately retained only in the private draft.
-const publicLanguages = ['en', 'zh', 'ms', 'ta'];
+const publicLanguages = ['en', 'zh', 'ms', 'ta', 'yue'];
 function publicTextMap(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(publicLanguages.filter(k => typeof value[k] === 'string').map(k => [k, value[k]]));

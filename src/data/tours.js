@@ -25,7 +25,7 @@ export const INITIAL_TOURS = {
       contact: '+60 12-345 6789'
     },
     availableLanguages: ['en', 'zh', 'ms', 'ja', 'ko'],
-    passengerLink: 'https://msiatguide.web.app/?tour=kl-putrajaya-melaka-day-tour',
+    passengerLink: 'https://maig-staging.pages.dev/?tour=kl-putrajaya-melaka-day-tour',
     stops: [
       {
         stopId: 'stop-1-pickup',
@@ -235,7 +235,7 @@ export function getTourById(idOrCode, fallbackToDefault = false) {
 }
 
 /**
- * Asynchronous lookup checking both local store and server/Firestore shared store.
+ * Asynchronous lookup checking both local store and Supabase shared store.
  * Enables passengers on clean storage devices to open driver-published tours across devices.
  * If tour is not found, returns null (never silently redirects).
  */
@@ -246,9 +246,9 @@ export async function fetchTourByIdOrCodeAsync(idOrCode) {
   const localMatch = getTourById(idOrCode, false);
   if (localMatch) return localMatch;
 
-  // 2. Query remote server/Firestore published store
+  // 2. Query remote Supabase published store
   try {
-    const { fetchPublishedTour } = await import('../lib/firebase.js');
+    const { fetchPublishedTour } = await import('../lib/backend.js');
     const remoteTour = await fetchPublishedTour(idOrCode);
     if (remoteTour) {
       // Cache locally for offline resilience

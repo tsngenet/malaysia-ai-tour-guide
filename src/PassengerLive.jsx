@@ -8,8 +8,10 @@ import {
   JOURNEY_STATUS,
   ARRIVAL_EXIT_MARGIN_METRES
 } from './lib/journeyEngine.js';
+import { RECORDED_ONLY, recordedNarrationClip, tripMessageClips } from './lib/recordedNarration.js';
+import {memberTrip} from './lib/backend.js';
 import { subscribeDriverVehicle } from './lib/liveVehicle.js';
-import { distanceMetersBetween, estimateEtaSeconds, formatEta } from './lib/mapModel.js';
+import { distanceMetersBetween, estimateEtaSeconds, formatEta, LIVE_STALE_MS, vehicleFreshness } from './lib/mapModel.js';
 import {
   createSpeechRecognition,
   isSpeechRecognitionSupported,
@@ -207,11 +209,18 @@ function localOfflineAnswer(question, stopTitle, stopStory, lang) {
   return `${base} (Offline reference summary; please confirm live hours or details with your driver.)`;
 }
 
+const RECORDING_COPY = {
+  en: ['Play recording', 'No recording in this language. The stop stays text-only.', 'Recording unavailable. The stop story is still available.', 'Recorded narration'],
+  ms: ['Mainkan rakaman', 'Tiada rakaman dalam bahasa ini. Hentian ini menggunakan teks sahaja.', 'Rakaman tidak tersedia. Cerita hentian masih ada.', 'Penerangan rakaman'],
+  zh: ['播放录音', '此语言暂无录音。此站仅提供文字。', '录音暂不可用，仍可阅读景点介绍。', '录音讲解'],
+  yue: ['播放錄音', '呢個語言暫時冇錄音，呢一站只顯示文字。', '暫時播唔到錄音，仍然可以睇景點介紹。', '錄音講解']
+};
+
 function engineStopId(stop, i) {
   return String(stop?.id ?? stop?.stopId ?? `stop-${i + 1}`);
 }
 
-export function PassengerLive({ route: original, index: initialIndex, lang, sid, uid, inviteToken = '' }) {
+export function PassengerLive({ route: original, index: initialIndex, lang, sid, uid, inviteToken = '', onEnded, reconnecting = false }) {
   const [revision,setRevision] = useState(null);
   const plan = revision?.sid === sid && revision?.plan?.order.length===original.stops.length ? revision.plan : null;
   const route = useMemo(()=>plan ? {...original,stops:orderedStops(original.stops,plan)} : original,[original,plan]);
@@ -235,8 +244,13 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   const askSessionIdRef = useRef(`passenger-${String(sid || 'local')}-${Date.now().toString(36)}`);
   const [vehicle, setVehicle] = useState(null);
   const [vehicleError, setVehicleError] = useState(null);
+  const [vehicleMeta, setVehicleMeta] = useState(null);
+  const [expiredFixTs, setExpiredFixTs] = useState(null);
   const [localIndex, setLocalIndex] = useState(index);
-  const [autoNarration, setAutoNarration] = useState(true);
+  const [autoNarration, setAutoNarration] = useState(()=>{try{return !!sid && sessionStorage.getItem('maig-auto-'+sid)==='yes';}catch{return false;}});
+  const [storyNeedsTap, setStoryNeedsTap] = useState(false);
+  const [storyVoiceMode, setStoryVoiceMode] = useState(null);
+  const [recordingUnavailable, setRecordingUnavailable] = useState(false);
   const [arrivalBanner, setArrivalBanner] = useState('');
   const [tab, setTab] = useState('map');
   const [askTargetIndex, setAskTargetIndex] = useState(null);
@@ -251,7 +265,10 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   const usedMicRef = useRef(false);
   const arrivalStateRef = useRef(null);
   if (!arrivalStateRef.current) arrivalStateRef.current = createArrivalState();
-  const announcedRef = useRef(new Set());
+  const automaticAttemptRef = useRef(new Set());
+  const spokenRef = useRef(new Set());
+  const retryStoryRef = useRef(null);
+  const arrivedStopRef = useRef(null);
   const wasHereRef = useRef(false);
   const activeStopRef = useRef(null);
   const mapRef = useRef(null);
@@ -262,6 +279,13 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   const stopCount = route.stops?.length || 1;
   const effectiveIndex = Math.min(Math.max(index, localIndex), Math.max(0, stopCount - 1));
   const stop = route.stops?.[effectiveIndex] || route.stops?.[0];
+  const recordedOnly = route.narrationMode === RECORDED_ONLY;
+  const [recordingPlay, recordingMissing, recordingFailed, recordingLabel] = RECORDING_COPY[lang] || RECORDING_COPY.en;
+  const selectedClip = recordedNarrationClip(route, stop, lang);
+  const messages = tripMessageClips(route,lang);
+  const [message,setMessage] = useState(null);
+  const selectedRecordingRef = useRef(null);
+  selectedRecordingRef.current = selectedClip?.key || null;
   const askIndex = askTargetIndex != null && askTargetIndex < stopCount ? askTargetIndex : effectiveIndex;
   const askStop = route.stops?.[askIndex] || stop;
 
@@ -277,17 +301,33 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     [route.stops]
   );
 
+  const currentDriver = vehicleFreshness(vehicle);
+  const driverTimestamp = currentDriver.vehicle?.updatedAtMs;
+  useEffect(() => {
+    if (!Number.isFinite(driverTimestamp)) return undefined;
+    const delay = driverTimestamp + LIVE_STALE_MS + 1 - Date.now();
+    if (delay <= 0) { setExpiredFixTs(driverTimestamp); return undefined; }
+    const timer = setTimeout(() => setExpiredFixTs(driverTimestamp), delay);
+    return () => clearTimeout(timer);
+  }, [driverTimestamp]);
+  const driverUsable = expiredFixTs !== driverTimestamp && currentDriver.state === 'live' &&
+    !currentDriver.weakSignal && driverTimestamp <= Date.now() + 5000 &&
+    !reconnecting && !vehicleError && !vehicleMeta?.fromCache && !vehicleMeta?.reconnecting && !vehicleMeta?.ended;
+  const driverFix = driverUsable ? currentDriver.vehicle : null;
+
   const progress = useMemo(
     () =>
       evaluateJourneyProgress({
-        currentPos: position ? { lat: position.latitude, lng: position.longitude } : null,
+        currentPos: sid
+          ? (driverFix ? { lat: driverFix.lat, lng: driverFix.lng } : null)
+          : (position ? { lat: position.latitude, lng: position.longitude } : null),
         stops: engineStops,
         currentIndex: effectiveIndex,
         visitedIds: new Set(),
         lang,
         arrivalState: arrivalStateRef.current
       }),
-    [position, engineStops, effectiveIndex, lang]
+    [sid, driverFix?.lat, driverFix?.lng, position, engineStops, effectiveIndex, lang]
   );
 
   const requestGps = useCallback(() => {
@@ -322,6 +362,8 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   useEffect(() => {
     if (!sid) return undefined;
     setVehicleError(null);
+    setVehicleMeta(null);
+    setVehicle(null);
     return subscribeDriverVehicle(sid, {
       token: inviteToken,
       onPlan: next => setRevision(last=>last?.sid===sid && last.plan.revision>=next.revision ? last : {sid,plan:next}),
@@ -329,13 +371,17 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
         setVehicle(data);
         setVehicleError(null);
       },
-      onMeta: () => {},
+      onMeta: (meta) => {
+        setVehicleMeta(meta);
+        if (meta?.reconnecting || meta?.ended) setVehicle(null);
+        if (meta?.ended) onEnded?.();
+      },
       onError: () => {
         setVehicle(null);
         setVehicleError('unavailable');
       }
     });
-  }, [sid,inviteToken]);
+  }, [sid,inviteToken,onEnded]);
 
   useEffect(()=>{
     if (!plan) return;
@@ -399,7 +445,15 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang]);
 
-  // Automatic arrival with hysteresis and one-time narration per stop.
+  useEffect(() => {
+    if (recordedOnly) stopStoryAudio();
+    // A pending gesture or stale media event cannot cross stop/language/asset changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordedOnly, selectedClip?.key, effectiveIndex]);
+
+  arrivedStopRef.current = progress.currentStatus === JOURNEY_STATUS.HERE ? progress.currentStop?.stopId : null;
+
+  // Track arrival separately from narration: only a successful start counts as playback.
   useEffect(() => {
     const info = progress.currentStop;
     if (!info) return;
@@ -413,13 +467,17 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
     const target = route.stops?.[targetIdx] || stop;
     const targetTitle = pickLocalizedField(target, 'titles', 'title', lang) || `Stop ${targetIdx + 1}`;
     const targetStory = pickLocalizedField(target, 'stories', 'story', lang);
-    if (isHere && !wasHereRef.current && !announcedRef.current.has(stopId)) {
-      announcedRef.current.add(stopId);
-      setArrivalBanner(copy.arrivedAt(targetTitle));
-      if (autoNarration && targetStory) {
-        speakStory(targetStory);
-      }
+    if (isHere) setArrivalBanner(copy.arrivedAt(targetTitle));
+    const clip = recordedOnly ? recordedNarrationClip(route, target, lang) : null;
+    const attemptKey = recordedOnly ? clip?.key : stopId;
+    if(recordedOnly&&clip){try{if(sessionStorage.getItem('maig-played-'+sid+'-'+clip.key)==='yes')spokenRef.current.add(clip.key);}catch{}}
+    if (isHere && autoNarration && (recordedOnly ? clip : targetStory) &&
+      !spokenRef.current.has(attemptKey) && !automaticAttemptRef.current.has(attemptKey)) {
+      automaticAttemptRef.current.add(attemptKey);
+      if (recordedOnly) playRecordedStory(clip, { automatic: true, targetId: stopId });
+      else speakStory(targetStory, { automatic: true, targetId: stopId });
     }
+    if (!isHere && info.distanceMeters === null) setArrivalBanner('');
     const immediateRadius = Math.min(150, (info.triggerRadiusMeters || 500) * 0.4);
     if (
       wasHereRef.current &&
@@ -432,8 +490,8 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
         effectiveIndex + 1 < stopCount ? Math.max(prev, effectiveIndex + 1) : prev
       );
     }
-    wasHereRef.current = isHere;
-  }, [progress, autoNarration, lang, effectiveIndex, route.stops, engineStops, stopCount, stop, copy]);
+    if (info.distanceMeters !== null) wasHereRef.current = isHere;
+  }, [progress, autoNarration, lang, effectiveIndex, route, engineStops, stopCount, stop, copy, recordedOnly]);
 
   function stopAnswerAudio() {
     stopSpeaking();
@@ -518,6 +576,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
 
   function stopStoryAudio() {
     narrationRunRef.current += 1;
+    setMessage(null);
     stopSpeaking();
     if (storyAudioRef.current) {
       try { storyAudioRef.current.pause(); } catch { /* ignore */ }
@@ -527,77 +586,162 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
       URL.revokeObjectURL(storyAudioUrlRef.current);
       storyAudioUrlRef.current = null;
     }
+    retryStoryRef.current = null;
+    setStoryNeedsTap(false);
+    setStoryVoiceMode(null);
+    setRecordingUnavailable(false);
     setSpeakingStop(false);
     setPaused(false);
   }
 
-  async function speakStory(text) {
+  async function playRecordedStory(clip, { automatic = false, targetId = stopId } = {}) {
+    if (!clip || (clip.name ? !messages.some(m=>m.key===clip.key) : selectedRecordingRef.current !== clip.key)) return;
+    stopAnswerAudio();
+    stopStoryAudio();
+    const run = narrationRunRef.current;
+    const current = () => run === narrationRunRef.current && (clip.name || selectedRecordingRef.current === clip.key);
+    if (clip.name) setMessage(clip.name);
+    let path=clip.path;
+    if(route.privateAudio){
+      try {
+        const filename=path.split('/').pop();
+        const data=await memberTrip(sid,inviteToken,'clip',{filename});
+        if(!current())return;
+        if(!data)throw Error('Missing recording');
+        const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+        const mime={mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',webm:'audio/webm'};
+        storyAudioUrlRef.current=path=URL.createObjectURL(new Blob([bytes],{type:mime[filename.split('.').pop()]}));
+      }catch{if(current()){setMessage(null);setRecordingUnavailable(true);}return;}
+    }
+    const audio = new Audio(path);
+    storyAudioRef.current = audio;
+    const finished = () => {
+      if (!current()) return;
+      setMessage(null);
+      setSpeakingStop(false);
+      setPaused(false);
+    };
+    const fail = () => {
+      if (!current()) return;
+      retryStoryRef.current = null;
+      setStoryNeedsTap(false);
+      setRecordingUnavailable(true);
+      finished();
+    };
+    audio.onplaying = () => {
+      if (!current()) return;
+      if (!clip.name) {
+        spokenRef.current.add(clip.key);
+        try{sessionStorage.setItem('maig-played-'+sid+'-'+clip.key,'yes');}catch{}
+      }
+      retryStoryRef.current = null;
+      setStoryNeedsTap(false);
+      setRecordingUnavailable(false);
+      setStoryVoiceMode('recorded');
+      setSpeakingStop(true);
+    };
+    audio.onended = finished;
+    audio.onerror = fail;
+    const play = (manual) => {
+      if (!current() || (!manual && automatic && arrivedStopRef.current !== targetId)) return;
+      audio.play().catch((error) => {
+        if (!current()) return;
+        if (error?.name !== 'NotAllowedError') { fail(); return; }
+        retryStoryRef.current = { targetId, key: clip.key, callback: () => {setMessage(clip.name || null); play(true);} };
+        setStoryNeedsTap(true);
+        finished();
+      });
+    };
+    play(!automatic);
+  }
+
+  async function speakStory(text, { automatic = false, targetId = stopId } = {}) {
     if (!text) return;
     stopAnswerAudio();
     stopStoryAudio();
     const run = narrationRunRef.current;
-    setSpeakingStop(true);
-    setPaused(false);
+    const isCurrent = () => run === narrationRunRef.current;
+    const stillArrived = () => !automatic || arrivedStopRef.current === targetId;
+    const started = (mode) => {
+      if (!isCurrent()) return;
+      spokenRef.current.add(targetId);
+      retryStoryRef.current = null;
+      setStoryNeedsTap(false);
+      setStoryVoiceMode(mode);
+      setSpeakingStop(true);
+    };
+    const finished = () => {
+      if (!isCurrent()) return;
+      setSpeakingStop(false);
+      setPaused(false);
+    };
+    const retry = (callback) => {
+      if (!isCurrent()) return;
+      retryStoryRef.current = { targetId, callback };
+      setStoryNeedsTap(true);
+      finished();
+    };
+    const fallbackBrowser = (manual = false) => {
+      if (!isCurrent() || (!manual && !stillArrived())) return;
+      // Browser speech is labelled separately and is not proof of provider playback.
+      const ok = speakText(text, lang, {
+        onStart: () => started('browser'),
+        onEnd: finished,
+        onError: () => retry(() => fallbackBrowser(true))
+      });
+      if (!ok) retry(() => fallbackBrowser(true));
+    };
+
     const server = await fetchServerSpeech(text, lang);
-    if (run !== narrationRunRef.current) {
+    if (!isCurrent() || !stillArrived()) {
       if (server?.url) URL.revokeObjectURL(server.url);
       return;
     }
-    const fallbackBrowser = () => {
-      if (run !== narrationRunRef.current) return;
-      setVoiceMode('browser');
-      const ok = speakText(text, lang, {
-        onEnd: () => {
-          if (run !== narrationRunRef.current) return;
-          setSpeakingStop(false);
-          setPaused(false);
-        }
-      });
-      if (!ok) {
-        setSpeakingStop(false);
-        setPaused(false);
-        setVoiceMode(null);
-      }
-    };
-    if (server) {
-      setVoiceMode('elevenlabs');
-      storyAudioUrlRef.current = server.url;
-      const audio = new Audio(server.url);
-      storyAudioRef.current = audio;
-      const cleanupAudio = () => {
-        if (storyAudioRef.current === audio) storyAudioRef.current = null;
-        if (storyAudioUrlRef.current === server.url) {
-          URL.revokeObjectURL(server.url);
-          storyAudioUrlRef.current = null;
-        }
-      };
-      audio.onended = () => {
-        cleanupAudio();
-        if (run !== narrationRunRef.current) return;
-        setSpeakingStop(false);
-        setPaused(false);
-      };
-      audio.onerror = () => {
-        cleanupAudio();
-        fallbackBrowser();
-      };
-      try {
-        await audio.play();
-      } catch {
-        cleanupAudio();
-        fallbackBrowser();
-      }
+    if (!server) {
+      fallbackBrowser();
       return;
     }
-    fallbackBrowser();
+    storyAudioUrlRef.current = server.url;
+    const audio = new Audio(server.url);
+    storyAudioRef.current = audio;
+    const cleanupAudio = () => {
+      if (storyAudioRef.current === audio) storyAudioRef.current = null;
+      if (storyAudioUrlRef.current === server.url) {
+        URL.revokeObjectURL(server.url);
+        storyAudioUrlRef.current = null;
+      }
+    };
+    audio.onended = () => { cleanupAudio(); finished(); };
+    const play = async (manual = false) => {
+      if (!isCurrent() || (!manual && !stillArrived())) {
+        cleanupAudio();
+        return;
+      }
+      try {
+        await audio.play();
+        started(server.provider === 'elevenlabsofficial' ? 'elevenlabs' : 'provider');
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (error?.name === 'NotAllowedError') {
+          // Reuse the same response on a real gesture; don't fetch or charge twice.
+          retry(() => play(true));
+          return;
+        }
+        cleanupAudio();
+        fallbackBrowser(manual);
+      }
+    };
+    await play();
   }
 
   function speakCurrentStory() {
+    if (recordedOnly) { playRecordedStory(selectedClip); return; }
     if (!stopStory) return;
     speakStory(stopStory);
   }
 
   function toggleStopSpeak() {
+    if (message) { speakCurrentStory(); return; }
     if (speakingStop && !paused) {
       if (storyAudioRef.current) storyAudioRef.current.pause();
       else window.speechSynthesis?.pause();
@@ -605,7 +749,10 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
       return;
     }
     if (speakingStop && paused) {
-      if (storyAudioRef.current) storyAudioRef.current.play().catch(() => setPaused(false));
+      if (storyAudioRef.current) storyAudioRef.current.play().catch(() => {
+        if (recordedOnly) playRecordedStory(selectedClip);
+        else setPaused(false);
+      });
       else window.speechSynthesis?.resume();
       setPaused(false);
       return;
@@ -614,21 +761,28 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   }
 
   function toggleAutoNarration() {
-    setAutoNarration((prev) => {
-      const next = !prev;
-      if (!next) stopStoryAudio();
-      return next;
-    });
+    if (autoNarration) {
+      const attemptKey = recordedOnly ? selectedClip?.key : stopId;
+      if (!spokenRef.current.has(attemptKey)) automaticAttemptRef.current.delete(attemptKey);
+      stopStoryAudio();
+    }
+    try{if(sid)sessionStorage.setItem('maig-auto-'+sid,!autoNarration?'yes':'no');}catch{}
+    setAutoNarration(!autoNarration);
   }
 
   function replayNarration() {
-    announcedRef.current.delete(stopId);
+    const pending = retryStoryRef.current;
+    if (pending?.targetId === stopId && (!recordedOnly || pending.key === selectedClip?.key || messages.some(m=>m.key===pending.key))) {
+      pending.callback();
+      return;
+    }
     speakCurrentStory();
   }
 
   function manualGo(nextIndex) {
     const clamped = Math.min(Math.max(nextIndex, 0), stopCount - 1);
     setLocalIndex(clamped);
+    setAskTargetIndex(null);setAnswer('');askHistoryRef.current=[];
     setArrivalBanner('');
     setTab('map');
     mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -643,6 +797,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
   function askAboutStop(mapStop) {
     const title = pickLocalizedField(mapStop, 'titles', 'title', lang) || mapStop.title || '';
     const idx = (route.stops || []).findIndex((s, i) => engineStopId(s, i) === String(mapStop.id));
+    if(idx!==askIndex){planEpoch.current++;setAsking(false);setAnswer('');askHistoryRef.current=[];}
     if (idx >= 0) setAskTargetIndex(idx);
     setQuestion(`What should I know about ${title}?`);
     setTab('ask');
@@ -685,8 +840,9 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
           itinerary,
           journeyStopIndex: askIndex,
           journeyStopCount: stopCount,
-          location: position ? { lat: position.latitude, lng: position.longitude } : null,
+          location: null,
           history: askHistoryRef.current.slice(-10),
+          departure:sid, credential:inviteToken, stopId:askStop.id,
           sessionId: askSessionIdRef.current
         }),
         signal: AbortSignal.timeout(15000)
@@ -796,6 +952,15 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
             {arrivalBanner}
           </div>
         )}
+        {storyNeedsTap && retryStoryRef.current?.targetId === stopId && (
+          <button type="button" data-testid="arrival-play-recovery" className="secondary-btn" onClick={replayNarration}>{recordedOnly ? recordingPlay : copy.replay}</button>
+        )}
+        {storyVoiceMode && (
+          <p className="trip-meta" data-testid="story-audio-source">
+            {storyVoiceMode === 'recorded' ? recordingLabel : storyVoiceMode === 'elevenlabs' ? copy.elevenLabel :
+              storyVoiceMode === 'browser' ? copy.browserVoiceLabel : 'Server audio'}
+          </p>
+        )}
         {approaching && !arrivalBanner && (
           <div className="approaching-banner" role="status" data-testid="approaching-banner">
             {copy.approaching}
@@ -819,18 +984,30 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
         {plan?.revision>0 && <small role="status">{lang==='ms'?'Jadual dikemas kini oleh pemandu':'Itinerary updated by your driver'}</small>}
         <StopWeather point={point} destination={stop.destination} lang={lang} minutes={stop.durationMinutes}/>
         {stopStory && <p className="stop-story">{stopStory}</p>}
+        {recordedOnly && (!selectedClip || recordingUnavailable) && (
+          <p className="trip-meta" data-testid="recorded-narration-text-only">
+            {recordingUnavailable ? recordingFailed : recordingMissing}
+          </p>
+        )}
 
+        {messages.length > 0 && <div className="action-row" aria-label="Cantonese trip messages" role="group">
+          {messages.map(clip=><button type="button" className="secondary-btn" key={clip.key}
+            aria-pressed={message === clip.name}
+            onClick={()=>message === clip.name ? stopStoryAudio() : playRecordedStory(clip)}>
+            {message === clip.name ? 'Stop · ' : '▶ '}{clip.name}
+          </button>)}
+        </div>}
         <div className="action-row">
-          {stopStory && (
+          {(recordedOnly ? selectedClip : stopStory) && (
             <button type="button" onClick={toggleStopSpeak}>
-              {speakingStop
+              {speakingStop && !message
                 ? paused
                   ? copy.resumeAudio
                   : copy.pauseAudio
-                : copy.listen}
+                : recordedOnly ? recordingPlay : copy.listen}
             </button>
           )}
-          {stopStory && (
+          {(recordedOnly ? selectedClip : stopStory) && (
             <button type="button" className="secondary-btn" onClick={replayNarration}>
               {copy.replay}
             </button>
@@ -898,7 +1075,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
               onChange={(e) => setQuestion(e.target.value)}
               placeholder={copy.askPlaceholder}
             />
-            <button
+            {!recordedOnly && <button
               type="button"
               className="mic-btn"
               aria-label={copy.micAsk}
@@ -906,7 +1083,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
               onClick={micState === 'listening' ? stopMic : startMic}
             >
               {micState === 'listening' ? copy.listening : 'Mic'}
-            </button>
+            </button>}
           </div>
           {micState === 'unsupported' && (
             <p className="answer-note" role="status">
@@ -926,7 +1103,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
               {answerSource === 'ai' ? copy.aiLabel : copy.localLabel}
             </span>
             <p>{answer}</p>
-            <div className="answer-actions">
+            {!recordedOnly && <div className="answer-actions">
               <button
                 type="button"
                 className="secondary-btn"
@@ -941,7 +1118,7 @@ export function PassengerLive({ route: original, index: initialIndex, lang, sid,
                   {voiceMode === 'elevenlabs' ? copy.elevenLabel : copy.browserVoiceLabel}
                 </span>
               )}
-            </div>
+            </div>}
           </div>
         )}
       </section>

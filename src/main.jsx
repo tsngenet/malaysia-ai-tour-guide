@@ -14,7 +14,7 @@ import { PassengerShareModal } from './components/PassengerShareModal.jsx';
 import { TourDrawer } from './components/TourDrawer.jsx';
 import { JourneyCompleteView } from './components/JourneyCompleteView.jsx';
 // Operator / POI screens are loaded on demand so anonymous passengers
-// opening a QR link do not download the Firebase SDK up front.
+// opening a QR link do not download the driver tools up front.
 const OperatorTourBuilder = lazy(() =>
   import('./components/OperatorTourBuilder.jsx').then((m) => ({ default: m.OperatorTourBuilder }))
 );
@@ -589,7 +589,7 @@ function App() {
         />
       )}
 
-      {/* 7. Operator / POI screens (lazy-loaded with the Firebase SDK) */}
+      {/* 7. Operator / POI screens (lazy-loaded with the driver tools) */}
       <Suspense fallback={<div className="screen-loading" role="status">Loading…</div>}>
         {screen === SCREENS.DRIVER_WORKSPACE && <DriverWorkspace onBack={()=>navigateTo(SCREENS.LANDING)} onTours={()=>navigateTo(SCREENS.OPERATOR_BUILDER)} onCatalogue={()=>navigateTo(SCREENS.POI_COLLECT)}/>}
         {screen === SCREENS.OPERATOR_BUILDER && (

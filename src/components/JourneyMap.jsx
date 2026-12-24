@@ -166,9 +166,18 @@ export function JourneyMap({
     const tiles = L.tileLayer(OSM_TILE_URL, {
       maxZoom: 19,
       attribution: OSM_ATTRIBUTION
-    }).addTo(map);
-    tiles.on('tileerror', () => setTileError(true));
-    tiles.on('tileload', () => setTileError(false));
+    });
+    // Track failed tiles still in the layer, not the most recent response.
+    const failedTiles = new Set();
+    tiles.on('tileerror', ({ tile }) => {
+      failedTiles.add(tile);
+      setTileError(true);
+    });
+    const clearTileFailure = ({ tile }) => {
+      if (failedTiles.delete(tile)) setTileError(failedTiles.size > 0);
+    };
+    tiles.on('tileload tileunload tileabort', clearTileFailure);
+    tiles.addTo(map);
     map.on('zoomend', () => setZoom(map.getZoom()));
     mapRef.current = map;
 
@@ -621,7 +630,7 @@ export function JourneyMap({
         )}
         {showTileNotice && (
           <div className="map-offline-banner" data-testid="passenger-map-offline-notice" role="status">
-            {offline ? 'Offline' : 'Street tiles unavailable'} — pins and saved routes still work.
+            {offline ? 'Offline' : 'Missing street map tiles'} — pins and saved routes still work.
           </div>
         )}
         {gpsStatus === 'requesting' && <div className="journey-map__gps-note" role="status">Finding your location…</div>}

@@ -1,0 +1,55 @@
+.voice-studio {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.voice-studio section {
+  display: grid;
+  gap: 0.65rem;
+  border-block-start: 1px solid currentColor;
+  padding-block-start: 0.8rem;
+}
+.voice-studio form,
+.voice-studio label {
+  display: grid;
+  gap: 0.45rem;
+}
+.voice-studio .voice-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.voice-actions,
+.voice-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.voice-studio textarea {
+  width: 100%;
+  resize: vertical;
+}
+.voice-controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+}
+.voice-controls label {
+  text-transform: capitalize;
+}
+.voice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.voice-clip {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.voice-clip audio {
+  max-width: 100%;
+}
